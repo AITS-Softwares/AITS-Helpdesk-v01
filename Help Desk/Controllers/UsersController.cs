@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Help_Desk.Data;
 using Help_Desk.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Help_Desk.Controllers;
 
 [Authorize(Roles = "Admin")]
-public class UsersController(HelpDeskDbContext db) : Controller
+public class UsersController(HelpDeskDbContext db, IPasswordHasher<DeskAccount> hasher) : Controller
 {
     private async Task LoadCompanies() => ViewBag.Clients = await db.Companies.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
     public IActionResult Index(int? clientId, bool staff = false) => RedirectToAction(staff ? nameof(AitsStaff) : nameof(ClientUsers), new { clientId = staff ? null : clientId });
@@ -23,8 +24,8 @@ public class UsersController(HelpDeskDbContext db) : Controller
         var users = db.Users.AsNoTracking().Where(u => u.UserType == (staff ? UserType.AitsStaff : UserType.ClientUser));
         if (!staff && clientId.HasValue) users = users.Where(u => u.ClientId == clientId);
         if (staff) {
-            var assignments = await db.StaffProjects.AsNoTracking().Include(m => m.Project).ThenInclude(p => p!.Client).ToListAsync();
-            ViewBag.StaffProjects = assignments.GroupBy(m => m.StaffId).ToDictionary(g => g.Key, g => g.Select(m => m.Project!.Client!.Name).Distinct().OrderBy(name => name).ToList());
+            var assignments = await db.CustomerAgents.AsNoTracking().Include(m => m.Client).ToListAsync();
+            ViewBag.StaffCustomers = assignments.GroupBy(m => m.StaffId).ToDictionary(g => g.Key, g => g.Select(m => m.Client!.Name).Distinct().OrderBy(name => name).ToList());
         }
         return View("Index", await users.OrderBy(u => u.Name).ToListAsync());
     }
@@ -46,10 +47,9 @@ public class UsersController(HelpDeskDbContext db) : Controller
         var user = await db.Users.AsNoTracking().Include(person => person.Client).SingleOrDefaultAsync(person => person.Id == id);
         if (user is not AitsStaffUser) return NotFound();
         ViewBag.SignInAccount = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(account => account.DeskUserId == id);
-        var memberships = await db.StaffProjects.AsNoTracking().Include(membership => membership.Project)
+        var memberships = await db.CustomerAgents.AsNoTracking()
             .Where(membership => membership.StaffId == id).ToListAsync();
-        ViewBag.AssignedCustomerIds = memberships.Where(membership => membership.Project is not null)
-            .Select(membership => membership.Project!.ClientId).Distinct().ToHashSet();
+        ViewBag.AssignedCustomerIds = memberships.Select(membership => membership.ClientId).Distinct().ToHashSet();
         ViewBag.AssignmentCustomers = await db.Companies.AsNoTracking().OrderBy(customer => customer.Name).ToListAsync();
         var tickets = db.Tickets.AsNoTracking().Where(ticket => user.UserType == UserType.AitsStaff
             ? ticket.AssigneeId == id : ticket.RequesterId == id);
@@ -58,7 +58,7 @@ public class UsersController(HelpDeskDbContext db) : Controller
         return View(user);
     }
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Save([Bind("Id,Name,Email,Department,UserType,ClientId")] UserEditViewModel user)
+    public async Task<IActionResult> Save([Bind("Id,Name,Email,Department,UserType,ClientId,Password,ConfirmPassword")] UserEditViewModel user)
     {
         if (user.Id == 0 && user.UserType != UserType.AitsStaff) return RedirectToAction("Index", "Clients");
         ViewData["StaffSection"] = user.UserType == UserType.AitsStaff;
@@ -77,15 +77,32 @@ public class UsersController(HelpDeskDbContext db) : Controller
         var account = existing is null ? null : await db.Accounts.SingleOrDefaultAsync(a => a.DeskUserId == user.Id);
         var accountId = account?.Id ?? 0;
         if (await db.Accounts.AnyAsync(a => a.Email == user.Email && a.Id != accountId)) ModelState.AddModelError("Email", "This email is already used by a sign-in account.");
+        if (existing is null && user.UserType == UserType.AitsStaff)
+        {
+            if (string.IsNullOrWhiteSpace(user.Password) || user.Password.Length < 8 || user.Password.Length > 128)
+                ModelState.AddModelError(nameof(user.Password), "Enter a password between 8 and 128 characters.");
+            if (user.Password != user.ConfirmPassword)
+                ModelState.AddModelError(nameof(user.ConfirmPassword), "The passwords do not match.");
+        }
         if (!ModelState.IsValid) { await LoadCompanies(); return View("Edit", user); }
         if (user.UserType != UserType.AitsStaff && existing is not null)
-            db.StaffProjects.RemoveRange(db.StaffProjects.Where(m => m.StaffId == user.Id));
+            db.CustomerAgents.RemoveRange(db.CustomerAgents.Where(m => m.StaffId == user.Id));
         if (account is not null) {
             account.Name = user.Name; account.Email = user.Email;
             account.Role = user.UserType == UserType.AitsStaff ? AccountRole.AitsUser : AccountRole.ClientUser;
             account.SecurityStamp = Guid.NewGuid();
         }
-        if (existing is null) db.Users.Add(user.ToEntity());
+        if (existing is null)
+        {
+            var newUser = user.ToEntity();
+            db.Users.Add(newUser);
+            if (newUser is AitsStaffUser staffUser)
+            {
+                var newAccount = new InternalAccount { Name = user.Name, Email = user.Email, Role = AccountRole.AitsUser, Staff = staffUser, IsActive = staffUser.IsActive };
+                newAccount.PasswordHash = hasher.HashPassword(newAccount, user.Password);
+                db.Accounts.Add(newAccount);
+            }
+        }
         else { existing.Name = user.Name; existing.Email = user.Email; existing.Department = user.Department; existing.UserType = user.UserType; existing.ClientId = user.ClientId; }
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { ModelState.AddModelError("", "Unable to save. The email may be in use or the company may have changed. Reload and try again."); await LoadCompanies(); return View("Edit", user); }
@@ -114,16 +131,16 @@ public class UsersController(HelpDeskDbContext db) : Controller
         ViewData["StaffSection"] = true;
         var staff = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.UserType == UserType.AitsStaff);
         if (staff is null) return NotFound();
-        var model = new StaffProjectsViewModel {
+        var model = new StaffCustomersViewModel {
             Staff = staff,
             Customers = await db.Companies.AsNoTracking().OrderBy(customer => customer.Name).ToListAsync()
         };
-        var memberships = await db.StaffProjects.Where(m => m.StaffId == id).Include(m => m.Project).ToListAsync();
-        model.SelectedClientIds = memberships.Where(m => m.Project is not null).Select(m => m.Project!.ClientId).Distinct().ToList();
+        var memberships = await db.CustomerAgents.Where(m => m.StaffId == id).ToListAsync();
+        model.SelectedClientIds = memberships.Select(m => m.ClientId).Distinct().ToList();
         return View(model);
     }
     [Authorize(Roles = "Admin"), HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AssignCustomers(int id, [Bind("SelectedClientIds")] StaffProjectsViewModel model, bool returnToDetails = false)
+    public async Task<IActionResult> AssignCustomers(int id, [Bind("SelectedClientIds")] StaffCustomersViewModel model, bool returnToDetails = false)
     {
         ViewData["StaffSection"] = true;
         var staff = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.UserType == UserType.AitsStaff);
@@ -135,13 +152,12 @@ public class UsersController(HelpDeskDbContext db) : Controller
         if (selectedCustomerIds.Any(customerId => customers.All(customer => customer.Id != customerId)))
             ModelState.AddModelError("", "A selected customer no longer exists. Reload and try again.");
         if (ModelState.IsValid) {
-            var current = await db.StaffProjects.Where(m => m.StaffId == id).ToListAsync();
-            var projects = await db.Projects.AsNoTracking().OrderBy(project => project.ClientId).ThenBy(project => project.Name).ToListAsync();
+            var current = await db.CustomerAgents.Where(m => m.StaffId == id).ToListAsync();
             var selectedCustomerSet = selectedCustomerIds.ToHashSet();
-            db.StaffProjects.RemoveRange(current.Where(membership => !projects.Any(project => project.Id == membership.ProjectId && selectedCustomerSet.Contains(project.ClientId))));
-            var existingProjectIds = current.Select(membership => membership.ProjectId).ToHashSet();
-            db.StaffProjects.AddRange(projects.Where(project => selectedCustomerSet.Contains(project.ClientId) && !existingProjectIds.Contains(project.Id))
-                .Select(project => new StaffProject { StaffId = id, ProjectId = project.Id, SupportLevel = SupportLevel.L1 }));
+            db.CustomerAgents.RemoveRange(current.Where(membership => !selectedCustomerSet.Contains(membership.ClientId)));
+            var existingCustomerIds = current.Select(membership => membership.ClientId).ToHashSet();
+            db.CustomerAgents.AddRange(selectedCustomerIds.Where(customerId => !existingCustomerIds.Contains(customerId))
+                .Select(customerId => new CustomerAgent { StaffId = id, ClientId = customerId, SupportLevel = SupportLevel.L1 }));
             try {
                 await db.SaveChangesAsync();
                 TempData["Message"] = "Agent customer assignments saved. Existing support levels were kept; new customers use Frontline (L1).";

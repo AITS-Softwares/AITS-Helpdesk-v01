@@ -3,7 +3,7 @@
     var directory = (List<DeskUser>)ViewBag.DirectoryUsers;
     var companies = (List<Client>)ViewBag.Companies;
     var companyByName = companies.ToDictionary(company => company.Name, company => company, StringComparer.OrdinalIgnoreCase);
-    var projects = (Dictionary<int, List<string>>)ViewBag.StaffProjects;
+    var assignedCustomersByStaff = (Dictionary<int, List<string>>)ViewBag.StaffCustomers;
     var rows = directory
         .Select(u => new AccountDirectoryRow { User = u, Account = Model.FirstOrDefault(a => a.DeskUserId == u.Id) })
         .Concat(Model.Where(a => a.DeskUserId == null).Select(a => new AccountDirectoryRow { Account = a }))
@@ -17,7 +17,7 @@
         (string.IsNullOrWhiteSpace(filterName) || row.Name.Contains(filterName, StringComparison.OrdinalIgnoreCase)) &&
         (string.IsNullOrWhiteSpace(filterEmail) || (row.User?.Email ?? row.Account?.Email ?? "").Contains(filterEmail, StringComparison.OrdinalIgnoreCase)) &&
         (string.IsNullOrWhiteSpace(filterRole) || (filterRole == "admin" && row.Account?.Role == AccountRole.Admin) || (filterRole == "agent" && (row.User is AitsStaffUser || row.Account?.Role == AccountRole.AitsUser))) &&
-        (!filterCustomerId.HasValue || row.User is not null && projects.TryGetValue(row.User.Id, out var assignedCustomers) && assignedCustomers.Any(customerName => companyByName.TryGetValue(customerName, out var customer) && customer.Id == filterCustomerId.Value)))
+        (!filterCustomerId.HasValue || row.User is not null && assignedCustomersByStaff.TryGetValue(row.User.Id, out var assignedCustomers) && assignedCustomers.Any(customerName => companyByName.TryGetValue(customerName, out var customer) && customer.Id == filterCustomerId.Value)))
         .ToList();
     var clients = false;
     ViewData["Title"] = "Agent Accounts";
@@ -567,7 +567,14 @@
                                         <div class="ad-actions">
                                             @if (request.AccountId.HasValue)
                                             {
-                                                <a class="ad-btn is-small" asp-action="ResetPassword" asp-route-id="@request.AccountId">Reset password</a>
+                                                @if (request.DeskUserId.HasValue)
+                                                {
+                                                    <a class="ad-btn is-small" asp-action="Create" asp-route-userId="@request.DeskUserId">Reset password</a>
+                                                }
+                                                else
+                                                {
+                                                    <a class="ad-btn is-small" asp-action="ResetPassword" asp-route-id="@request.AccountId">Reset password</a>
+                                                }
                                             }
                                             else
                                             {
@@ -652,12 +659,12 @@
                                 {
                                     @if (user?.Client is not null) { <a asp-controller="Clients" asp-action="Details" asp-route-id="@user.ClientId">@user.Client.Name</a> }
                                 }
-                                else if (user is not null && projects.TryGetValue(user.Id, out var assignments))
+                                else if (user is not null && assignedCustomersByStaff.TryGetValue(user.Id, out var assignments))
                                 {
-                                    @foreach (var project in assignments)
+                                    @foreach (var customerName in assignments)
                                     {
-                                        @if (companyByName.TryGetValue(project, out var assignedCompany)) { <a class="ad-chip" asp-controller="Clients" asp-action="Details" asp-route-id="@assignedCompany.Id">@project</a> }
-                                        else { <span class="ad-chip">@project</span> }
+                                        @if (companyByName.TryGetValue(customerName, out var assignedCompany)) { <a class="ad-chip" asp-controller="Clients" asp-action="Details" asp-route-id="@assignedCompany.Id">@customerName</a> }
+                                        else { <span class="ad-chip">@customerName</span> }
                                     }
                                 }
                                 else
@@ -716,7 +723,14 @@
                                                 <button class="ad-link is-danger action-control ad-action-icon" type="submit" title="Delete administrator" aria-label="Delete administrator @row.Name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg><span>Delete Administrator</span></button>
                                             </form>
                                         }
-                                        <a class="ad-link action-control ad-action-icon" asp-action="ResetPassword" asp-route-id="@account.Id" title="Reset Password" aria-label="Reset password for @row.Name"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>Reset Password</span></a>
+                                        @if (user is AitsStaffUser)
+                                        {
+                                            <a class="ad-link action-control ad-action-icon" asp-action="Create" asp-route-userId="@user.Id" title="Reset Password" aria-label="Reset password for @row.Name"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>Reset Password</span></a>
+                                        }
+                                        else
+                                        {
+                                            <a class="ad-link action-control ad-action-icon" asp-action="ResetPassword" asp-route-id="@account.Id" title="Reset Password" aria-label="Reset password for @row.Name"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>Reset Password</span></a>
+                                        }
 
                                         @if (account.Role != AccountRole.Admin)
                                         {

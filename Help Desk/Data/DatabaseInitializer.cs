@@ -13,9 +13,12 @@ public static class DatabaseInitializer
         await using var transaction = await db.Database.BeginTransactionAsync();
         if (!await db.Companies.AnyAsync() && !await db.Users.AnyAsync() && !await db.Tickets.AnyAsync())
         {
-            var legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "helpdesk.json");
+            var legacyDirectory = Path.Combine(environment.ContentRootPath, "App_Data", "LegacyImport");
+            var legacyPath = Path.Combine(legacyDirectory, "helpdesk.json");
+            if (!File.Exists(legacyPath)) legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "helpdesk.json");
             DeskData data;
-            var sqlitePath = Path.Combine(environment.ContentRootPath, "App_Data", "helpdesk.db");
+            var sqlitePath = Path.Combine(legacyDirectory, "helpdesk.db");
+            if (!File.Exists(sqlitePath)) sqlitePath = Path.Combine(environment.ContentRootPath, "App_Data", "helpdesk.db");
             if (configuration.GetValue<bool>("Data:ImportLegacy") && File.Exists(sqlitePath))
             {
                 // Prefer the most recent database over the older JSON backup; never write to it.

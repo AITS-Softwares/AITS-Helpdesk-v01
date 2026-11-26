@@ -26,18 +26,25 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
     {
         await LoginOptions(); return View("Login", new LoginViewModel { Area = LoginArea.Aits, ReturnUrl = returnUrl });
     }
+    [AllowAnonymous, HttpGet]
+    public IActionResult CustomerLogin(string? returnUrl) => View("Login", new LoginViewModel { Area = LoginArea.Client, ReturnUrl = returnUrl });
     [AllowAnonymous, HttpPost, ValidateAntiForgeryToken, EnableRateLimiting("auth")]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
-        if (model.Area != LoginArea.Aits) return RedirectToAction(nameof(AitsLogin), new { returnUrl = model.ReturnUrl });
+        if (!Enum.IsDefined(model.Area)) return RedirectToAction(nameof(AitsLogin), new { returnUrl = model.ReturnUrl });
         if (!ModelState.IsValid) { await LoginOptions(); return View(model); }
         var email = model.Email.Trim();
         var account = await db.AccountsWithUsers.SingleOrDefaultAsync(a => a.Email == email);
         var valid = false;
+        var isPrimaryCustomerEmail = model.Area != LoginArea.Client ||
+            (account is ClientAccount clientAccount && clientAccount.ClientUser?.ClientId is int clientId &&
+                await db.Companies.AnyAsync(customer => customer.Id == clientId && customer.Email == email));
         if (account is not null && (account.LockoutUntil is null || account.LockoutUntil <= DateTime.UtcNow))
         {
             var verification = hasher.VerifyHashedPassword(account, account.PasswordHash, model.Password);
-            var correctArea = account.Role is AccountRole.Admin or AccountRole.AitsUser;
+            var correctArea = model.Area == LoginArea.Client
+                ? account.Role == AccountRole.ClientUser && isPrimaryCustomerEmail
+                : account.Role is AccountRole.Admin or AccountRole.AitsUser;
             valid = verification != PasswordVerificationResult.Failed && correctArea && account.IsApproved && account.IsActive &&
                 (account is not InternalAccount || account.Role == AccountRole.Admin || account.DeskUser is AitsStaffUser { IsActive: true });
             if (valid)
@@ -54,8 +61,11 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
         }
         if (!valid)
         {
-            ModelState.AddModelError("", "Unable to sign in. Check your email, password and login page. AITS accounts must be active and approved.");
-            await LoginOptions(); return View(model);
+            ModelState.AddModelError("", model.Area == LoginArea.Client
+                ? "Unable to sign in. Check your primary customer user email and password, and make sure the account is active."
+                : "Unable to sign in. Check your email, password and login page. AITS accounts must be active and approved.");
+            if (model.Area == LoginArea.Aits) await LoginOptions();
+            return View("Login", model);
         }
         jwt.SetCookie(HttpContext, account!);
         return !string.IsNullOrEmpty(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl)
@@ -160,44 +170,53 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
         ViewBag.DirectoryUsers = await db.Users.AsNoTracking().Include(u => u.Client)
             .Where(u => u.UserType == UserType.AitsStaff)
             .OrderBy(u => u.Name).ToListAsync();
-        var memberships = await db.StaffProjects.AsNoTracking().Include(m => m.Project).ThenInclude(p => p!.Client).ToListAsync();
-        ViewBag.StaffProjects = memberships.GroupBy(m => m.StaffId).ToDictionary(g => g.Key, g => g.Select(m => m.Project!.Client!.Name).Distinct().OrderBy(name => name).ToList());
+        var memberships = await db.CustomerAgents.AsNoTracking().Include(m => m.Client).ToListAsync();
+        ViewBag.StaffCustomers = memberships.GroupBy(m => m.StaffId).ToDictionary(g => g.Key, g => g.Select(m => m.Client!.Name).Distinct().OrderBy(name => name).ToList());
 
         var requests = new List<PasswordResetRequestItem>();
         if (User.IsInRole("Admin")) {
-            var accounts = await db.Accounts.AsNoTracking().Where(a => a.Role != AccountRole.ClientUser).Select(a => new { a.Id, a.Email }).ToListAsync();
+            var accounts = await db.Accounts.AsNoTracking().Where(a => a.Role != AccountRole.ClientUser).Select(a => new { a.Id, a.Email, a.DeskUserId }).ToListAsync();
             var pending = await db.PasswordResetRequests.AsNoTracking().Where(r => r.CompletedAt == null).OrderBy(r => r.RequestedAt).ToListAsync();
-            requests = pending.Select(r => new PasswordResetRequestItem { RequestId = r.Id, Email = r.Email, RequestedAt = r.RequestedAt, AccountId = accounts.FirstOrDefault(a => string.Equals(a.Email, r.Email, StringComparison.OrdinalIgnoreCase))?.Id }).ToList();
+            requests = pending.Select(r => { var account = accounts.FirstOrDefault(a => string.Equals(a.Email, r.Email, StringComparison.OrdinalIgnoreCase)); return new PasswordResetRequestItem { RequestId = r.Id, Email = r.Email, RequestedAt = r.RequestedAt, AccountId = account?.Id, DeskUserId = account?.DeskUserId }; }).ToList();
         }
         ViewBag.PasswordResetRequests = requests;
         return View(await db.AccountsWithUsers.AsNoTracking().Where(a => a is InternalAccount).OrderBy(a => a.Name).ToListAsync());
     }
     [AllowAnonymous, HttpGet]
-    public IActionResult ForgotPassword(LoginArea loginArea = LoginArea.Aits) => View(new ForgotPasswordViewModel { LoginArea = LoginArea.Aits });
+    public IActionResult ForgotPassword(LoginArea loginArea = LoginArea.Aits) => View(new ForgotPasswordViewModel { LoginArea = Enum.IsDefined(loginArea) ? loginArea : LoginArea.Aits });
     [AllowAnonymous, HttpPost, ValidateAntiForgeryToken, EnableRateLimiting("auth")]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
     {
         model.Email = model.Email?.Trim() ?? "";
+        if (!Enum.IsDefined(model.LoginArea)) model.LoginArea = LoginArea.Aits;
         if (!ModelState.IsValid) return View(model);
-        if (await db.Accounts.AnyAsync(a => a.Email == model.Email && a.Role != AccountRole.ClientUser) && !await db.PasswordResetRequests.AnyAsync(r => r.Email == model.Email && r.CompletedAt == null)) {
+        var matchingAccount = model.LoginArea == LoginArea.Aits
+            ? await db.Accounts.AnyAsync(a => a.Email == model.Email && a.Role != AccountRole.ClientUser)
+            : await db.ClientAccounts.AnyAsync(a => a.Email == model.Email && a.ClientUser != null &&
+                db.Companies.Any(customer => customer.Id == a.ClientUser.ClientId && customer.Email == model.Email));
+        if (matchingAccount && !await db.PasswordResetRequests.AnyAsync(r => r.Email == model.Email && r.CompletedAt == null)) {
             db.PasswordResetRequests.Add(new PasswordResetRequest { Email = model.Email });
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException) { /* A concurrent request may already be pending. Keep the public response identical. */ }
         }
-        TempData["Message"] = "If an account matches this email, your reset request is available for Admin review. Contact your Admin to verify your identity and arrange a new password.";
-        return RedirectToAction(nameof(ForgotPassword), new { loginArea = LoginArea.Aits });
+        TempData["Message"] = model.LoginArea == LoginArea.Client
+            ? "If a customer account matches this primary email, your reset request is available for Admin review. Contact your customer administrator to verify your identity."
+            : "If an account matches this email, your reset request is available for Admin review. Contact your Admin to verify your identity and arrange a new password.";
+        return RedirectToAction(nameof(ForgotPassword), new { loginArea = model.LoginArea });
     }
     [Authorize(Roles = "Admin"), HttpGet]
     public async Task<IActionResult> ResetPassword(int id)
     {
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id);
-        return account is not InternalAccount ? NotFound() : View(new AdminResetPasswordViewModel { Account = account });
+        if (account is null) return NotFound();
+        var model = new AdminResetPasswordViewModel { Account = account };
+        return View(model);
     }
     [Authorize(Roles = "Admin"), HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> ResetPassword(int id, [Bind("Password,ConfirmPassword")] AdminResetPasswordViewModel model)
     {
         var account = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id);
-        if (account is not InternalAccount) return NotFound();
+        if (account is null) return NotFound();
         model.Account = account;
         if (!ModelState.IsValid) return View(model);
         account.PasswordHash = hasher.HashPassword(account, model.Password);
@@ -214,7 +233,7 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
             return RedirectToAction(nameof(AitsLogin));
         }
         TempData["Message"] = "Password reset. Existing sessions were revoked. Share the new password securely with the verified user.";
-        return RedirectToAction(nameof(Index), new { clients = account is ClientAccount });
+        return account is ClientAccount ? RedirectToAction("Index", "Clients") : RedirectToAction(nameof(Index));
     }
     [Authorize(Roles = "Admin"), HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DismissResetRequest(int id)
@@ -232,16 +251,20 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
     {
         if (!ModelState.IsValid || !isActive.HasValue) return BadRequest("Choose Activate or Deactivate. No account status was changed.");
         var account = await db.AccountsWithUsers.SingleOrDefaultAsync(a => a.Id == id);
-        if (account is null || account is not InternalAccount) return NotFound();
+        if (account is null || account is not (InternalAccount or ClientAccount)) return NotFound();
         if (account.Role == AccountRole.Admin) return BadRequest("Administrator accounts cannot be deactivated here.");
+        if (account is ClientAccount clientAccount && (clientAccount.ClientUser is null ||
+            !await db.Companies.AnyAsync(customer => customer.Id == clientAccount.ClientUser.ClientId && customer.Email == clientAccount.Email))) return NotFound();
         account.IsActive = isActive.Value;
         account.SecurityStamp = Guid.NewGuid();
         if (account.DeskUser is AitsStaffUser staff) staff.IsActive = isActive.Value;
         try {
             await db.SaveChangesAsync();
-            TempData["Message"] = isActive.Value ? "Account activated. The user can sign in if approved." : "Account deactivated. Sign-in and existing sessions are blocked.";
+            TempData["Message"] = account is ClientAccount
+                ? (isActive.Value ? "Customer sign-in enabled for the primary email." : "Customer sign-in disabled. Existing sessions are blocked.")
+                : (isActive.Value ? "Account activated. The user can sign in if approved." : "Account deactivated. Sign-in and existing sessions are blocked.");
         } catch (DbUpdateException) { TempData["Error"] = "Account status could not be saved. Refresh and try again."; }
-        return RedirectToAction(nameof(Index), new { clients = account is ClientAccount });
+        return account is ClientAccount ? RedirectToAction("Index", "Clients") : RedirectToAction(nameof(Index));
     }
     [Authorize(Roles = "Admin"), HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteAdministrator(int id)
@@ -273,7 +296,8 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
             if (person is not AitsStaffUser) return NotFound();
             return View(new ProvisionAccountViewModel {
                 Staff = person is AitsStaffUser, DeskUserId = person.Id, SelectedUser = person,
-                AlreadyEnabled = await db.Accounts.AnyAsync(a => a.DeskUserId == person.Id || a.Email == person.Email)
+                AlreadyEnabled = await db.Accounts.AnyAsync(a => a.DeskUserId == person.Id || a.Email == person.Email),
+                IsReset = await db.Accounts.AnyAsync(a => a.DeskUserId == person.Id)
             });
         }
         return View(new ProvisionAccountViewModel { Staff = true, Users = await AvailableUsers() });
@@ -288,16 +312,22 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
         model.SelectedUser = person;
         model.Staff = person is AitsStaffUser;
         ModelState.Remove(nameof(model.Staff));
-        model.AlreadyEnabled = await db.Accounts.AnyAsync(a => a.DeskUserId == person.Id || a.Email == person.Email);
-        if (model.AlreadyEnabled) ModelState.AddModelError("", "Sign-in is already enabled for this user or email.");
+        var existingAccount = await db.Accounts.SingleOrDefaultAsync(a => a.DeskUserId == person.Id);
+        model.AlreadyEnabled = existingAccount is not null || await db.Accounts.AnyAsync(a => a.Email == person.Email);
+        model.IsReset = existingAccount is not null;
+        if (model.AlreadyEnabled && existingAccount is null) ModelState.AddModelError("", "This email already has a sign-in account.");
         if (ModelState.IsValid)
         {
-            DeskAccount account = new InternalAccount { Role = AccountRole.AitsUser };
+            var account = existingAccount ?? new InternalAccount { Role = AccountRole.AitsUser };
             account.Name = person.Name; account.Email = person.Email; account.DeskUserId = person.Id;
             account.IsActive = person is not AitsStaffUser staffUser || staffUser.IsActive;
             account.PasswordHash = hasher.HashPassword(account, model.Password);
-            db.Accounts.Add(account);
-            try { await db.SaveChangesAsync(); TempData["Message"] = "Agent sign-in account created."; return RedirectToAction(nameof(Index)); }
+            account.SecurityStamp = Guid.NewGuid(); account.FailedAttempts = 0; account.LockoutUntil = null;
+            if (existingAccount is null) db.Accounts.Add(account);
+            var requests = await db.PasswordResetRequests.Where(r => r.Email == account.Email && r.CompletedAt == null).ToListAsync();
+            var adminId = int.Parse(User.FindFirstValue("sub")!);
+            foreach (var request in requests) { request.CompletedAt = DateTime.UtcNow; request.CompletedByAccountId = adminId; }
+            try { await db.SaveChangesAsync(); TempData["Message"] = model.IsReset ? "Agent password reset successfully." : "Agent sign-in account created."; return RedirectToAction(nameof(Index)); }
             catch (DbUpdateException) { ModelState.AddModelError("", "This user or email already has an account. Reload and try again."); }
         }
         return View(model);

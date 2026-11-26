@@ -15,7 +15,7 @@ public sealed class InboundTicketEmailWorker(IServiceScopeFactory scopeFactory, 
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception) { logger.LogWarning("Inbound email check will retry ({ErrorType}).", exception.GetType().Name); }
-            try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); }
+            try { await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(options.CurrentValue.FetchIntervalSeconds, 5, 3600)), stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
     }

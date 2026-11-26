@@ -15,7 +15,7 @@ public sealed class AutomaticTicketEscalationService(HelpDeskDbContext db, Ticke
         var now = DateTime.UtcNow;
         var tickets = await db.Tickets.Include(t => t.Comments)
             .Where(t => t.Priority == TicketPriority.Urgent && (t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress) &&
-                (t.SupportLevel == SupportLevel.L1 || t.SupportLevel == SupportLevel.L2) && t.ProjectId != null)
+                (t.SupportLevel == SupportLevel.L1 || t.SupportLevel == SupportLevel.L2))
             .OrderBy(t => t.Id).Take(500).ToListAsync(cancellationToken);
         foreach (var ticket in tickets)
         {
@@ -26,9 +26,9 @@ public sealed class AutomaticTicketEscalationService(HelpDeskDbContext db, Ticke
             if (latestStaff.HasValue && latestStaff.Value >= pendingSince) continue;
             if (pendingSince.AddHours(windowHours) > now) continue;
             var next = ticket.SupportLevel == SupportLevel.L1 ? SupportLevel.L2 : SupportLevel.L3;
-            var hasTeam = await db.StaffProjects.AnyAsync(m => m.ProjectId == ticket.ProjectId && m.SupportLevel == next && m.Project!.ClientId == ticket.ClientId && m.Staff!.IsActive &&
+            var hasTeam = await db.CustomerAgents.AnyAsync(m => m.ClientId == ticket.ClientId && m.SupportLevel == next && m.Staff!.IsActive &&
                 db.InternalAccounts.Any(a => a.DeskUserId == m.StaffId && a.Role == AccountRole.AitsUser && a.IsApproved && a.IsActive && a.Email == m.Staff.Email), cancellationToken);
-            if (!hasTeam) { logger.LogWarning("Urgent ticket {TicketId} was not escalated because no active approved {SupportLevel} agent is assigned to the project.", ticket.Id, next); continue; }
+            if (!hasTeam) { logger.LogWarning("Urgent ticket {TicketId} was not escalated because no active approved {SupportLevel} agent is assigned to the customer.", ticket.Id, next); continue; }
             var old = ticket.SupportLevel;
             ticket.SupportLevel = next;
             ticket.AssigneeId = null;

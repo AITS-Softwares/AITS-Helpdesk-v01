@@ -1,0 +1,20 @@
+@model GstSettingsViewModel
+@{
+    ViewData["Title"] = "GST Settings";
+}
+<div class="page-heading"><div><p class="eyebrow">SETTINGS</p><h1>GST Settings</h1><p>Connect the Frappe India Compliance GSTIN lookup used in customer creation.</p></div></div>
+<form asp-action="Index" method="post" class="panel form-panel gst-settings-form">
+    <div asp-validation-summary="All" class="validation"></div>
+    <label asp-for="BaseUrl">Frappe site URL</label>
+    <input asp-for="BaseUrl" placeholder="https://your-site.frappe.cloud" autocomplete="url" />
+    <span asp-validation-for="BaseUrl" class="validation"></span>
+    <small class="muted">Enter the site URL, such as https://vcipl.frappe.cloud. The /app/home path is removed automatically.</small>
+    <label asp-for="ApiKey">API key</label>
+    <input asp-for="ApiKey" type="password" autocomplete="new-password" placeholder="@(Model.HasApiKey ? "Saved securely. Leave blank to keep current key." : "Enter API key")" />
+    <span asp-validation-for="ApiKey" class="validation"></span>
+    <label asp-for="SecretKey">Frappe API Secret</label>
+    <input asp-for="SecretKey" type="password" autocomplete="new-password" placeholder="@(Model.HasSecretKey ? "Saved securely. Leave blank to keep current key." : "Enter secret key")" />
+    <span asp-validation-for="SecretKey" class="validation"></span>
+    @if (Model.HasApiKey || Model.HasSecretKey) { <small class="muted">Saved credentials are protected on this server. Leave a credential blank to keep it.</small> }
+    <div class="form-actions"><button type="submit" class="button">Save GST settings</button><a asp-controller="EmailSettings" asp-action="Index">Email Settings</a></div>
+</form>

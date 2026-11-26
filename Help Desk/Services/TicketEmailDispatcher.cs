@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Mail;
 using System.Net.Mime;
 using System.Text;
@@ -10,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Help_Desk.Services;
 
 public class TicketEmailDispatcher(HelpDeskDbContext db, IOptionsMonitor<TicketEmailOptions> options,
-    EmailCredentialStore credentials, IWebHostEnvironment environment, TicketTatPolicy tatPolicy, ILogger<TicketEmailDispatcher> logger)
+    SupportMailboxTransport mailbox, IWebHostEnvironment environment, TicketTatPolicy tatPolicy, ILogger<TicketEmailDispatcher> logger)
 {
     public async Task ProcessBatchAsync(CancellationToken cancellationToken)
     {
@@ -30,17 +29,19 @@ public class TicketEmailDispatcher(HelpDeskDbContext db, IOptionsMonitor<TicketE
                     .SetProperty(n => n.LeaseUntil, now.AddMinutes(2)).SetProperty(n => n.Attempts, n => n.Attempts + 1), cancellationToken);
             if (claimed == 0) continue;
             var item = await db.TicketEmailNotifications.Include(n => n.Ticket)!.ThenInclude(t => t!.Client)
-                .Include(n => n.Ticket)!.ThenInclude(t => t!.Project)
                 .Include(n => n.Ticket)!.ThenInclude(t => t!.Requester)
                 .Include(n => n.Ticket)!.ThenInclude(t => t!.Attachments)
                 .SingleOrDefaultAsync(n => n.Id == id, cancellationToken);
             if (item is null) continue;
             // Recheck current membership, activity, account approval and address immediately before delivery.
-            var eligible = item.StaffId.HasValue && await db.StaffProjects.AnyAsync(m => m.StaffId == item.StaffId &&
-                m.ProjectId == item.ProjectId && (item.TargetLevel == null || m.SupportLevel == item.TargetLevel) && m.Project!.ClientId == item.CompanyId && m.Staff!.IsActive &&
+            var eligible = item.Kind == TicketEmailKind.CustomerCreated
+                ? await db.Tickets.AnyAsync(ticket => ticket.Id == item.TicketId && ticket.ClientId == item.CompanyId &&
+                    ticket.Requester != null && ticket.Requester.Email == item.RecipientEmail, cancellationToken)
+                : item.StaffId.HasValue && await db.CustomerAgents.AnyAsync(m => m.StaffId == item.StaffId &&
+                (item.TargetLevel == null || m.SupportLevel == item.TargetLevel) && m.ClientId == item.CompanyId && m.Staff!.IsActive &&
                 m.Staff.Email == item.RecipientEmail && db.InternalAccounts.Any(a => a.DeskUserId == m.StaffId &&
                     a.IsApproved && a.IsActive && a.Role == AccountRole.AitsUser && a.Email == item.RecipientEmail) &&
-                db.Tickets.Any(t => t.Id == item.TicketId && t.ClientId == item.CompanyId && t.ProjectId == item.ProjectId), cancellationToken);
+                db.Tickets.Any(t => t.Id == item.TicketId && t.ClientId == item.CompanyId), cancellationToken);
             if (eligible && item.Kind == TicketEmailKind.TatOverdue) {
                 var ticket = item.Ticket;
                 eligible = ticket is not null && ticket.AssigneeId == item.StaffId &&
@@ -84,40 +85,38 @@ public class TicketEmailDispatcher(HelpDeskDbContext db, IOptionsMonitor<TicketE
         var from = string.IsNullOrWhiteSpace(settings.FromAddress) ? settings.UserName : settings.FromAddress;
         var mailPolicy = await tatPolicy.ReadAsync();
         using var mail = Compose(notification, from, settings, mailPolicy, environment.ContentRootPath);
-        using var smtp = new SmtpClient();
         if (string.Equals(settings.Transport, "Pickup", StringComparison.OrdinalIgnoreCase)) {
             if (!environment.IsDevelopment()) throw new InvalidOperationException("Pickup delivery is only allowed in Development.");
-            var directory = Path.Combine(environment.ContentRootPath, "App_Data", "email-pickup");
+            var directory = Path.Combine(environment.ContentRootPath, "App_Data", "Logs", "EmailPickup");
             Directory.CreateDirectory(directory);
-            smtp.DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory;
-            smtp.PickupDirectoryLocation = directory;
+            using var smtp = new SmtpClient {
+                DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory,
+                PickupDirectoryLocation = directory
+            };
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            await smtp.SendMailAsync(mail, timeout.Token);
         } else {
             if (!string.Equals(settings.Transport, "Smtp", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Unknown email transport.");
-            var password = settings.Password ?? credentials.Read();
-            if (string.IsNullOrWhiteSpace(settings.Host) || string.IsNullOrWhiteSpace(settings.UserName) || string.IsNullOrWhiteSpace(password))
-                throw new InvalidOperationException("SMTP credentials are not configured.");
-            smtp.Host = settings.Host; smtp.Port = settings.Port;
-            smtp.EnableSsl = true;
-            smtp.UseDefaultCredentials = false;
-            smtp.Credentials = new NetworkCredential(settings.UserName, password);
-            smtp.DeliveryMethod = SmtpDeliveryMethod.Network;
+            await mailbox.SendAsync(settings, mail, cancellationToken);
         }
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await smtp.SendMailAsync(mail, timeout.Token);
+        if (notification.Kind == TicketEmailKind.CustomerCreated && notification.Ticket is { } ticket &&
+            !string.IsNullOrWhiteSpace(mail.Headers["Message-ID"]))
+            ticket.EmailThreadMessageId = mail.Headers["Message-ID"];
     }
 
     private static MailMessage Compose(TicketEmailNotification notification, string from, TicketEmailOptions settings, TatPolicy policy, string contentRootPath)
     {
         var ticket = notification.Ticket!;
         var customer = ticket.Client?.Name ?? "Customer";
+        var customerCreated = notification.Kind == TicketEmailKind.CustomerCreated;
         var overdue = notification.Kind == TicketEmailKind.TatOverdue;
         var escalated = notification.Kind == TicketEmailKind.AutoEscalated;
         var heading = overdue ? "TAT deadline missed — your assigned ticket needs attention." : escalated ? $"Urgent ticket automatically escalated to {ticket.SupportLevel}." : null;
         var previousLevel = ticket.SupportLevel == SupportLevel.L3 ? SupportLevel.L2 : SupportLevel.L1;
         var explanation = escalated
             ? $"This ticket moved automatically from {previousLevel} to {ticket.SupportLevel} because no staff reply was recorded within the configured {previousLevel} response window. Please review it and respond promptly."
-            : notification.Kind == TicketEmailKind.Created && ticket.Priority == TicketPriority.Urgent
+            : !customerCreated && notification.Kind == TicketEmailKind.Created && ticket.Priority == TicketPriority.Urgent
                 ? ticket.SupportLevel == SupportLevel.L1
                     ? $"Urgent response schedule: L1 has {policy.L1ResponseHours} hour(s) to respond. If no staff reply is recorded, the ticket automatically moves to L2. If L2 does not respond within {policy.L2ResponseHours} hour(s), it moves to L3. A customer reply restarts the active response window."
                     : $"Urgent response schedule: this ticket is at {ticket.SupportLevel}. If no staff reply is recorded within the configured L2 response window ({policy.L2ResponseHours} hour(s)), it automatically moves to L3. A customer reply restarts the active response window."
@@ -128,8 +127,9 @@ public class TicketEmailDispatcher(HelpDeskDbContext db, IOptionsMonitor<TicketE
         if (Uri.TryCreate(settings.PublicBaseUrl, UriKind.Absolute, out var baseUri) &&
             (baseUri.Scheme == "https" || baseUri.Scheme == "http") && string.IsNullOrEmpty(baseUri.UserInfo) && string.IsNullOrEmpty(baseUri.Query) && string.IsNullOrEmpty(baseUri.Fragment))
             link = settings.PublicBaseUrl.TrimEnd('/') + "/Tickets/Details/" + ticket.Id;
-        var text = $"{(heading is null ? "" : heading + "\n")}{(explanation is null ? "" : explanation + "\n\n")}Resolution deadline (IST): {TicketTiming.ToIndiaTime(deadline):dd MMM yyyy, hh:mm tt}\n\nTicket: #{ticket.Id:D4}\nCustomer: {customer}\nTitle: {ticket.Title}\nPriority: {ticket.Priority}\nSupport level: {ticket.SupportLevel}\nStatus: {ticket.Status}\nRequester: {ticket.Requester?.Name} ({ticket.Requester?.Email})\nCreated (IST): {TicketTiming.ToIndiaTime(ticket.CreatedAt):dd MMM yyyy, hh:mm tt}\n\nDescription:\n{ticket.Description}\n\n" +
-            (link is null ? "Open AITS Helpdesk and search for this ticket number." : "View ticket: " + link + "\nSign in with your AITS account to view the ticket and any photo.");
+        var introText = customerCreated ? $"We received your support request and created ticket #{ticket.Id:D4}." : heading ?? "";
+        var text = $"{(string.IsNullOrEmpty(introText) ? "" : introText + "\n")}{(explanation is null ? "" : explanation + "\n\n")}Resolution deadline (IST): {TicketTiming.ToIndiaTime(deadline):dd MMM yyyy, hh:mm tt}\n\nTicket: #{ticket.Id:D4}\nCustomer: {customer}\nTitle: {ticket.Title}\nPriority: {ticket.Priority}\nSupport level: {ticket.SupportLevel}\nStatus: {ticket.Status}\nRequester: {ticket.Requester?.Name} ({ticket.Requester?.Email})\nCreated (IST): {TicketTiming.ToIndiaTime(ticket.CreatedAt):dd MMM yyyy, hh:mm tt}\n\nDescription:\n{ticket.Description}\n\n" +
+            (link is null ? "Open AITS Helpdesk and search for this ticket number." : customerCreated ? "View ticket: " + link : "View ticket: " + link + "\nSign in with your AITS account to view the ticket and any photo.");
         var intro = string.Join("\n\n", new[] { heading, explanation }.Where(value => !string.IsNullOrWhiteSpace(value)));
         var details = new List<(string Label, string Value)> {
             ("Ticket", $"#{ticket.Id:D4}"), ("Title", ticket.Title), ("Customer", customer),
@@ -141,17 +141,22 @@ public class TicketEmailDispatcher(HelpDeskDbContext db, IOptionsMonitor<TicketE
         var html = TicketEmailHtml.Render($"Ticket #{ticket.Id:D4}", intro, details,
             messageTitle: "Description", message: ticket.Description,
             actionLabel: link is null ? null : "Open ticket", actionUrl: link,
-            footer: link is null ? "Open AITS Helpdesk and search for this ticket number. Sign in with your AITS account to view the ticket and any attachment." : "Sign in with your AITS account to view the ticket and any attachment.");
+            footer: link is null ? "Open AITS Helpdesk and search for this ticket number." : customerCreated ? "Sign in to your customer account to view this ticket." : "Sign in with your AITS account to view the ticket and any attachment.");
         var mail = new MailMessage { From = new MailAddress(from, settings.FromName), Subject = subject, SubjectEncoding = Encoding.UTF8, Body = text, BodyEncoding = Encoding.UTF8 };
+        if (customerCreated && MailAddress.TryCreate(settings.SupportAddress, out var supportAddress) && supportAddress is not null)
+            mail.ReplyToList.Add(supportAddress);
         mail.To.Add(notification.RecipientEmail);
-        if (notification.Kind == TicketEmailKind.Created) {
+        if (notification.Kind is TicketEmailKind.Created or TicketEmailKind.CustomerCreated) {
             foreach (var file in ticket.Attachments) {
                 var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
                 mail.Attachments.Add(new Attachment(new MemoryStream(file.Data, writable: false), file.FileName, contentType));
             }
         }
         mail.AlternateViews.Add(TicketEmailHtml.CreateView(html));
-        mail.Headers.Add("Message-ID", $"<aits-ticket-{notification.TicketId}-staff-{notification.StaffId}-kind-{(int)notification.Kind}-notification-{notification.Id}@{new MailAddress(from).Host}>");
+        var messageId = customerCreated
+            ? $"<aits-ticket-{notification.TicketId}-customer-notification-{notification.Id}@{new MailAddress(from).Host}>"
+            : $"<aits-ticket-{notification.TicketId}-staff-{notification.StaffId}-kind-{(int)notification.Kind}-notification-{notification.Id}@{new MailAddress(from).Host}>";
+        mail.Headers.Add("Message-ID", messageId);
         return mail;
     }
 }

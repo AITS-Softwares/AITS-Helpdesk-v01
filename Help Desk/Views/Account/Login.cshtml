@@ -1,7 +1,8 @@
 @model LoginViewModel
 @{
     Layout = "_AuthLayout";
-    ViewData["Title"] = "Agent sign in";
+    var isCustomer = Model.Area == LoginArea.Client;
+    ViewData["Title"] = isCustomer ? "Customer sign in" : "Agent sign in";
 }
 
 <style>
@@ -29,15 +30,20 @@
     .agent-login-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin:22px 0 0;padding-top:18px;border-top:1px solid #e7ebf0;color:#66778a;font-size:13px}
     .agent-login-footer a{color:#0b737d;font-weight:700;text-decoration:none}
     .agent-login-footer a:hover{text-decoration:underline}
+    .login-area-switch{display:flex;gap:8px;margin:0 0 22px;padding:5px;border:1px solid #e2e8ee;border-radius:12px;background:#f7f9fb}
+    .login-area-switch a{flex:1;padding:11px 12px;border-radius:8px;color:#596b7d;text-align:center;font-size:13px;font-weight:700;text-decoration:none}
+    .login-area-switch a[aria-current="page"]{background:#fff;box-shadow:0 1px 4px #172b4018;color:#0b737d}
     .agent-login-setup{margin:14px 0 0;color:#7b8998;font-size:12px}
     .agent-login-setup a{color:#536b80;font-weight:650}
     @@media(max-width:720px){.agent-login{max-width:none}.agent-login h1{font-size:32px}.agent-login-intro{font-size:14px;margin-bottom:22px}}
 </style>
 
 <section class="agent-login" aria-labelledby="agent-login-title">
-    <span class="agent-login-kicker">AGENT &amp; ADMINISTRATOR PORTAL</span>
-    <h1 id="agent-login-title">Welcome back</h1>
-    <p class="agent-login-intro">Sign in to manage your support work and customer tickets.</p>
+    <nav class="login-area-switch" aria-label="Choose sign-in type">
+        <a asp-action="AitsLogin" aria-current="@(isCustomer ? null : "page")">Agent &amp; Administrator sign in</a>
+        <a asp-action="CustomerLogin" aria-current="@(isCustomer ? "page" : null)">Customer sign in</a>
+    </nav>
+    <p class="agent-login-intro">@(isCustomer ? "Sign in with the primary email address on your customer user account." : "Sign in to manage your support work and customer tickets.")</p>
 
     <form asp-action="Login" method="post" class="agent-login-form" novalidate>
         <input asp-for="Area" type="hidden" />
@@ -45,13 +51,13 @@
         <div asp-validation-summary="All" class="agent-login-validation" role="alert"></div>
 
         <div class="agent-login-field">
-            <label asp-for="Email">Work email</label>
+            <label asp-for="Email">@(isCustomer ? "Primary customer email" : "Work email")</label>
             <input asp-for="Email" type="email" autocomplete="username" placeholder="name@company.com" required />
             <span asp-validation-for="Email" class="field-validation-error"></span>
         </div>
 
         <div class="agent-login-field">
-            <div class="agent-login-label-row"><label asp-for="Password"></label><a asp-action="ForgotPassword" asp-route-loginArea="@LoginArea.Aits">Forgot password?</a></div>
+            <div class="agent-login-label-row"><label asp-for="Password"></label><a asp-action="ForgotPassword" asp-route-loginArea="@Model.Area">Forgot password?</a></div>
             <div class="agent-password-wrap">
                 <input asp-for="Password" type="password" autocomplete="current-password" required />
                 <button id="passwordToggle" class="agent-password-toggle" type="button" aria-controls="Password" aria-label="Show password" aria-pressed="false" title="Show password" hidden>
@@ -62,10 +68,10 @@
             <span asp-validation-for="Password" class="field-validation-error"></span>
         </div>
 
-        <button type="submit" class="agent-login-submit">Sign in to workspace <span aria-hidden="true">→</span></button>
+        <button type="submit" class="agent-login-submit">@(isCustomer ? "Sign in to customer portal" : "Sign in to workspace") <span aria-hidden="true">→</span></button>
     </form>
 
-    <div class="agent-login-footer"><span>New agent?</span><a asp-action="AitsSignup">Request an agent account</a></div>
+    @if (!isCustomer) { <div class="agent-login-footer"><span>New agent?</span><a asp-action="AitsSignup">Request an agent account</a></div> }
     @if (ViewBag.CanSetup == true) { <p class="agent-login-setup">First time here? <a asp-action="Setup">Set up the first administrator</a></p> }
 </section>
 

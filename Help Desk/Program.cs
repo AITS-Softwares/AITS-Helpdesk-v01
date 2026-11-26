@@ -11,6 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("App_Data/email.local.json", optional: true, reloadOnChange: true)
+    .AddJsonFile("App_Data/gst.local.json", optional: true, reloadOnChange: true)
+    .AddJsonFile("App_Data/AppSettings/email.local.json", optional: true, reloadOnChange: true)
+    .AddJsonFile("App_Data/ApiSettings/Gst/gst.local.json", optional: true, reloadOnChange: true)
     .AddEnvironmentVariables().AddCommandLine(args);
 
 // Add services to the container.
@@ -21,6 +24,7 @@ builder.Services.AddDbContext<HelpDeskDbContext>(options => options.UseSqlServer
 builder.Services.AddScoped<Help_Desk.Services.DeskStore>();
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddScoped<CurrentAccess>();
 builder.Services.AddScoped<TatAlerts>();
 builder.Services.AddScoped<TicketTatPolicy>();
@@ -28,13 +32,24 @@ builder.Services.AddScoped<TatOverdueEmails>();
 builder.Services.AddScoped<AutomaticTicketEscalationService>();
 builder.Services.Configure<TicketEmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.AddSingleton<EmailCredentialStore>();
+builder.Services.AddSingleton<SupportMailboxTransport>();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient("outlook-oauth")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<EmailSettingsStore>();
+builder.Services.AddSingleton<GstSettingsStore>();
+builder.Services.AddSingleton<GstCredentialStore>();
 builder.Services.AddScoped<TicketCreatedEmails>();
 builder.Services.AddScoped<TicketReplyEmails>();
+builder.Services.AddScoped<GstLookup>();
+builder.Services.AddHttpClient("gst-lookup", client => client.Timeout = TimeSpan.FromSeconds(12));
 builder.Services.AddScoped<TicketEmailDispatcher>();
 builder.Services.AddScoped<InboundTicketEmailProcessor>();
+builder.Services.AddScoped<EodReportData>();
+builder.Services.AddScoped<EodReportDelivery>();
 builder.Services.AddHostedService<TicketEmailWorker>();
 builder.Services.AddHostedService<InboundTicketEmailWorker>();
+builder.Services.AddHostedService<EodReportWorker>();
 builder.Services.AddScoped<IPasswordHasher<DeskAccount>, PasswordHasher<DeskAccount>>();
 var jwt = new JwtService(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(jwt);
@@ -60,14 +75,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
                 account.Role.ToString() != principal.FindFirst("role")?.Value ||
                 account.DeskUserId?.ToString() != principal.FindFirst("desk_user_id")?.Value ||
                 account.DeskUser?.ClientId?.ToString() != principal.FindFirst("company_id")?.Value ||
-                (account.Role == AccountRole.AitsUser && (account.DeskUser is not AitsStaffUser staff || !staff.IsActive)) ||
-                account.Role == AccountRole.ClientUser)
+                (account.Role == AccountRole.AitsUser && (account.DeskUser is not AitsStaffUser staff || !staff.IsActive)))
                 context.Fail("Account access changed. Sign in again.");
         },
         OnChallenge = context => {
             if (!context.Request.Headers.ContainsKey("Authorization") && context.Request.Method == "GET" && context.Request.Path != "/Account/Me") {
                 context.HandleResponse();
-                context.Response.Redirect("/Account/Login?returnUrl=" + Uri.EscapeDataString(context.Request.Path + context.Request.QueryString));
+                var login = context.Request.Path.StartsWithSegments("/Tickets") ? "/Account/CustomerLogin" : "/Account/Login";
+                context.Response.Redirect(login + "?returnUrl=" + Uri.EscapeDataString(context.Request.Path + context.Request.QueryString));
             }
             return Task.CompletedTask;
         },
@@ -116,10 +131,18 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
 app.Use(async (context, next) => {
-    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+    context.Response.Headers.Pragma = "no-cache";
+    context.Response.Headers.Expires = "0";
     await next();
+});
+app.UseStaticFiles(new StaticFileOptions {
+    OnPrepareResponse = context => {
+        context.Context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        context.Context.Response.Headers.Pragma = "no-cache";
+        context.Context.Response.Headers.Expires = "0";
+    }
 });
 
 app.UseRouting();

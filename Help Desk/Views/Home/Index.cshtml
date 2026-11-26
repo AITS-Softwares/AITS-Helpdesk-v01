@@ -1,9 +1,9 @@
 @model DeskData
 @{
     ViewData["Title"] = "Overview";
-    var active = Model.Tickets.Count(ticket => ticket.Status is TicketStatus.Open or TicketStatus.InProgress);
+    var active = Model.Tickets.Count(ticket => ticket.Status is TicketStatus.Open or TicketStatus.InProgress or TicketStatus.Reopened);
     var resolved = Model.Tickets.Count(ticket => ticket.Status is TicketStatus.Resolved or TicketStatus.Closed);
-    var urgent = Model.Tickets.Count(ticket => ticket.Priority == TicketPriority.Urgent && ticket.Status is TicketStatus.Open or TicketStatus.InProgress);
+    var urgent = Model.Tickets.Count(ticket => ticket.Priority == TicketPriority.Urgent && ticket.Status is TicketStatus.Open or TicketStatus.InProgress or TicketStatus.Reopened);
 }
 
 <div class="overview-page">
@@ -11,7 +11,7 @@
         <div>
             <p class="eyebrow">YOUR SUPPORT, AT A GLANCE</p>
             <h1>@(User.IsInRole("ClientUser") ? "Your support overview" : "AITS support overview")</h1>
-            <p class="muted">@(User.IsInRole("ClientUser") ? "Track your requests and get help from AITS." : User.IsInRole("AitsUser") ? $"Working across {Model.Projects.Select(project => project.ClientId).Distinct().Count()} assigned customers." : $"Supporting {Model.Clients.Count} customers from one workspace.")</p>
+            <p class="muted">@(User.IsInRole("ClientUser") ? "Track your requests and get help from AITS." : User.IsInRole("AitsUser") ? $"Working across {Model.Clients.Count} assigned customers." : $"Supporting {Model.Clients.Count} customers from one workspace.")</p>
         </div>
         @if (!User.IsInRole("AitsUser"))
         {
@@ -40,7 +40,7 @@
 
     @if (User.IsInRole("AitsUser"))
     {
-        var assignedCustomers = Model.Projects.Select(project => project.Client).Where(customer => customer is not null).DistinctBy(customer => customer!.Id).ToList();
+        var assignedCustomers = Model.Clients;
         <section class="panel assigned-work overview-assigned">
             <div class="panel-heading"><div><p class="eyebrow">YOUR SCOPE</p><h2>Your assigned customers <span class="count">@assignedCustomers.Count</span></h2></div><a asp-controller="Tickets" asp-action="Index">View your tickets <span aria-hidden="true">→</span></a></div>
             @if (assignedCustomers.Any())

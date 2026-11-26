@@ -607,6 +607,11 @@
         color: var(--muted);
     }
 
+    .tk-s-Reopened {
+        background: #edeaff;
+        color: #5145c7;
+    }
+
     .tk-empty {
         margin: 0;
         padding: 2rem 1rem;
@@ -897,13 +902,16 @@
                 <option value="">All priorities</option>
             </select>
 
-            <select asp-for="ClientId" aria-label="Customer">
-                <option value="">All customers</option>
-                @foreach (var customer in Model.Clients)
-                {
-                    <option value="@customer.Id">@customer.Name</option>
-                }
-            </select>
+            @if (!User.IsInRole("ClientUser"))
+            {
+                <select asp-for="ClientId" aria-label="Customer">
+                    <option value="">All customers</option>
+                    @foreach (var customer in Model.Clients)
+                    {
+                        <option value="@customer.Id">@customer.Name</option>
+                    }
+                </select>
+            }
 
             <div class="tk-filter-actions">
                 <button class="tk-btn" type="submit">Filter</button>
@@ -938,8 +946,8 @@
                 {
                     var customerName = Model.Clients.Find(c => c.Id == ticket.ClientId)?.Name;
                     var agentName = Model.Users.Find(u => u.Id == ticket.AssigneeId)?.Name;
-                    var eligibleAgents = ((IEnumerable<StaffProject>)ViewBag.StaffMemberships)
-                    .Where(m => m.ProjectId == ticket.ProjectId && m.SupportLevel == ticket.SupportLevel && m.Project?.ClientId == ticket.ClientId)
+                    var eligibleAgents = ((IEnumerable<CustomerAgent>)ViewBag.StaffMemberships)
+                    .Where(m => m.ClientId == ticket.ClientId && m.SupportLevel == ticket.SupportLevel)
                     .Select(m => Model.Users.FirstOrDefault(u => u.Id == m.StaffId))
                     .OfType<AitsStaffUser>().Where(u => u.IsActive).OrderBy(u => u.Name).DistinctBy(u => u.Id).ToList();
 
@@ -976,7 +984,6 @@
                                         <input type="hidden" name="status" value="@Model.Status" />
                                         <input type="hidden" name="priority" value="@Model.Priority" />
                                         <input type="hidden" name="clientId" value="@Model.ClientId" />
-                                        <input type="hidden" name="projectId" value="@Model.ProjectId" />
                                         <select name="assigneeId" aria-label="Select agent for ticket #@ticket.Id.ToString("D4")">
                                             <option value="">Unassigned</option>
                                             @foreach (var agent in eligibleAgents)

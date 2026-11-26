@@ -10,7 +10,6 @@ using Help_Desk.Models;
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Search;
-using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MimeKit;
@@ -20,7 +19,7 @@ namespace Help_Desk.Services;
 public sealed class InboundTicketEmailProcessor(
     HelpDeskDbContext db,
     IOptionsMonitor<TicketEmailOptions> options,
-    EmailCredentialStore credentials,
+    SupportMailboxTransport mailbox,
     TicketCreatedEmails ticketCreatedEmails,
     IWebHostEnvironment environment,
     ILogger<InboundTicketEmailProcessor> logger)
@@ -32,19 +31,14 @@ public sealed class InboundTicketEmailProcessor(
     public async Task ProcessBatchAsync(CancellationToken cancellationToken)
     {
         var settings = options.CurrentValue;
-        var password = settings.Password ?? credentials.Read();
-        if (string.IsNullOrWhiteSpace(password) || string.IsNullOrWhiteSpace(settings.UserName) || string.IsNullOrWhiteSpace(settings.IncomingHost))
-            throw new InvalidOperationException("Incoming mailbox credentials are not configured.");
-
         using var client = new ImapClient();
-        var socket = settings.IncomingPort == 993 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
-        await client.ConnectAsync(settings.IncomingHost, settings.IncomingPort, socket, cancellationToken);
-        await client.AuthenticateAsync(settings.UserName, password, cancellationToken);
+        await mailbox.ConnectInboxAsync(settings, client, cancellationToken);
         var inbox = client.Inbox;
         await inbox.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
         var allUids = await inbox.SearchAsync(SearchQuery.All, cancellationToken);
         var unreadUids = await inbox.SearchAsync(SearchQuery.NotSeen, cancellationToken);
-        var cursor = ReadCursor();
+        var cursorPath = GetCursorPath(settings);
+        var cursor = ReadCursor(cursorPath);
         var initializeCursor = cursor is null || cursor.UidValidity != inbox.UidValidity;
         // On first startup, or once after upgrading the cursor format, recover
         // recent messages even if Gmail has already marked them as read.
@@ -53,18 +47,23 @@ public sealed class InboundTicketEmailProcessor(
             ? await inbox.SearchAsync(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddDays(-1)), cancellationToken)
             : [];
         var lastUid = initializeCursor ? (allUids.Count == 0 ? 0u : allUids.Max(uid => uid.Id)) : cursor!.LastUid;
-        var retryUids = initializeCursor ? new HashSet<uint>() : (cursor!.RetryUids ?? []).ToHashSet();
+        var previousRetries = initializeCursor ? [] : cursor!.RetryUids ?? [];
+        var retryUids = previousRetries.ToHashSet();
         retryUids.IntersectWith(allUids.Select(uid => uid.Id));
-        IEnumerable<UniqueId> candidates = initializeCursor
-            ? unreadUids.Concat(recentUids).Concat(retryUids.Select(id => new UniqueId(id))).Distinct().OrderBy(uid => uid.Id)
-            : allUids.Where(uid => uid.Id > lastUid).Concat(unreadUids).Concat(recentUids).Concat(retryUids.Select(id => new UniqueId(id))).Distinct().OrderBy(uid => uid.Id);
-        foreach (var uid in candidates.Take(20)) {
+        var newUids = allUids.Where(uid => uid.Id > lastUid)
+            .Concat(unreadUids).Concat(recentUids).Distinct()
+            .Where(uid => !retryUids.Contains(uid.Id)).OrderBy(uid => uid.Id).ToArray();
+        var batch = newUids.Concat(previousRetries.Where(retryUids.Contains).Select(id => new UniqueId(id)))
+            .Take(20).ToArray();
+        var attempted = batch.Select(uid => uid.Id).ToHashSet();
+        foreach (var uid in batch) {
             cancellationToken.ThrowIfCancellationRequested();
             var message = await inbox.GetMessageAsync(uid, cancellationToken);
             try {
                 var sender = message.From.Mailboxes.FirstOrDefault()?.Address?.Trim();
                 if (!MailAddress.TryCreate(sender, out var from) || from.Address.Equals(settings.SupportAddress, StringComparison.OrdinalIgnoreCase)) {
                     await inbox.AddFlagsAsync(uid, MessageFlags.Seen, true, cancellationToken);
+                    retryUids.Remove(uid.Id);
                     lastUid = Math.Max(lastUid, uid.Id);
                     continue;
                 }
@@ -102,7 +101,13 @@ public sealed class InboundTicketEmailProcessor(
                 lastUid = Math.Max(lastUid, uid.Id);
             }
         }
-        WriteCursor(new InboundMailboxCursor(inbox.UidValidity, lastUid, retryUids.Order().ToArray()));
+        // Preserve unattempted retries ahead of failures from this poll. Also
+        // retain read messages discovered during the initial recovery window.
+        var pending = previousRetries.Where(id => !attempted.Contains(id) && retryUids.Contains(id))
+            .Concat(newUids.Where(uid => !attempted.Contains(uid.Id) && uid.Id <= lastUid).Select(uid => uid.Id))
+            .Concat(batch.Select(uid => uid.Id).Where(retryUids.Contains))
+            .Distinct().ToArray();
+        WriteCursor(cursorPath, new InboundMailboxCursor(inbox.UidValidity, lastUid, pending));
         await client.DisconnectAsync(true, cancellationToken);
     }
 
@@ -121,7 +126,6 @@ public sealed class InboundTicketEmailProcessor(
         // selected company navigation. Adding a ticket graph with an untracked
         // company would make EF try to insert that company again.
         var customers = await db.Companies.ToListAsync(cancellationToken);
-        var customerUserIds = await db.ClientUsers.AsNoTracking().Where(user => user.Email == email).Select(user => user.ClientId).ToListAsync(cancellationToken);
         var rulesByCustomer = customers.Select(customer => new {
             Customer = customer,
             Rules = customer.EmailDomains.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -130,19 +134,11 @@ public sealed class InboundTicketEmailProcessor(
         // Prefer an exact sender allowlist over a broader domain rule. A shared
         // domain can be accepted by several customers while one exact address
         // still identifies the intended customer unambiguously.
-        var exactMatches = rulesByCustomer.Where(entry =>
-            (entry.Customer.Email.Contains('@') && string.Equals(entry.Customer.Email, email, StringComparison.OrdinalIgnoreCase)) ||
-            entry.Rules.Contains(email)).Select(entry => entry.Customer).ToList();
-        var domainMatches = rulesByCustomer.Where(entry => entry.Rules.Contains(domain) ||
-            string.Equals(entry.Customer.Email, domain, StringComparison.OrdinalIgnoreCase) ||
-            (entry.Rules.Count == 0 && string.Equals(entry.Customer.Email.Split('@').LastOrDefault(), domain, StringComparison.OrdinalIgnoreCase)))
-            .Select(entry => entry.Customer).ToList();
-        var userMatches = customers.Where(customer => customerUserIds.Contains(customer.Id)).ToList();
+        var exactMatches = rulesByCustomer.Where(entry => entry.Rules.Contains(email)).Select(entry => entry.Customer).ToList();
+        var domainMatches = rulesByCustomer.Where(entry => entry.Rules.Contains(domain)).Select(entry => entry.Customer).ToList();
         var matched = exactMatches.Count > 0
             ? exactMatches
-            : userMatches.Count > 0
-                ? userMatches
-                : domainMatches;
+            : domainMatches;
         if (matched.Count != 1) {
             logger.LogWarning("Inbound email from {Sender} matched {CustomerCount} customers; it remains unread and no ticket was created.", email, matched.Count);
             return false;
@@ -168,7 +164,8 @@ public sealed class InboundTicketEmailProcessor(
         var duplicateTicket = await db.Tickets.SingleOrDefaultAsync(ticket => ticket.SourceEmailMessageId == sourceId, cancellationToken);
         if (duplicateTicket is not null) return true;
         var attachments = ReadAttachments(message);
-        var ticketNumber = ReadTicketNumber(message.Subject);
+        var ticketReference = message.Subject + " " + message.InReplyTo + " " + string.Join(" ", message.References);
+        var ticketNumber = ReadTicketNumber(ticketReference);
         if (ticketNumber.HasValue) {
             var existing = await db.Tickets.Include(ticket => ticket.Client).SingleOrDefaultAsync(ticket => ticket.Id == ticketNumber && ticket.ClientId == customerRecord.Id, cancellationToken);
             if (existing is not null) {
@@ -181,6 +178,22 @@ public sealed class InboundTicketEmailProcessor(
                     existing.EmailThreadMessageId = message.MessageId is { Length: > 0 } replyMessageId ? replyMessageId[..Math.Min(replyMessageId.Length, 320)] : existing.EmailThreadMessageId;
                     existing.UpdatedAt = DateTime.UtcNow;
                     existing.SupportLevelStartedAt = DateTime.UtcNow;
+                    if (existing.Status == TicketStatus.Closed) {
+                        existing.Status = TicketStatus.Reopened;
+                        existing.ClosedAt = null;
+                        existing.WorkStartedAt = null;
+                        existing.SupportLevel = SupportLevel.L1;
+                        existing.AssigneeId = await db.CustomerAgents.AsNoTracking()
+                            .Where(membership => membership.ClientId == existing.ClientId && membership.SupportLevel == SupportLevel.L1 && membership.Staff!.IsActive)
+                            .OrderBy(membership => membership.StaffId)
+                            .Select(membership => (int?)membership.StaffId)
+                            .FirstOrDefaultAsync(cancellationToken);
+                        db.TicketActivities.Add(new TicketActivity { Ticket = existing, ActorName = requester.Name, Message = "Ticket reopened. Status changed to Reopened after a customer reply." });
+                        var assigneeName = existing.AssigneeId.HasValue
+                            ? await db.Users.Where(user => user.Id == existing.AssigneeId.Value).Select(user => user.Name).SingleAsync(cancellationToken)
+                            : "Unassigned (no active L1 agent is assigned to this project)";
+                        db.TicketActivities.Add(new TicketActivity { Ticket = existing, ActorName = "System", Message = $"Reopened ticket assigned to L1 agent: {assigneeName}." });
+                    }
                     db.TicketActivities.Add(new TicketActivity { Ticket = existing, ActorName = requester.Name, Message = "Customer replied by email." });
                     await db.SaveChangesAsync(cancellationToken);
                     await NotifyAgentsOfCustomerReplyAsync(existing, message, commentBody, attachments, cancellationToken);
@@ -189,13 +202,8 @@ public sealed class InboundTicketEmailProcessor(
             }
         }
 
-        var project = await db.Projects.AsNoTracking().Where(project => project.ClientId == customerRecord.Id).OrderBy(project => project.Id).FirstOrDefaultAsync(cancellationToken);
-        if (project is null) {
-            logger.LogWarning("Inbound email matched customer {CustomerId}, but the customer has no project; no ticket was created.", customerRecord.Id);
-            return false;
-        }
-        var assigneeId = await db.StaffProjects.AsNoTracking()
-            .Where(membership => membership.ProjectId == project.Id && membership.SupportLevel == SupportLevel.L1 && membership.Staff!.IsActive)
+        var assigneeId = await db.CustomerAgents.AsNoTracking()
+            .Where(membership => membership.ClientId == customerRecord.Id && membership.SupportLevel == SupportLevel.L1 && membership.Staff!.IsActive)
             .OrderBy(membership => membership.StaffId)
             .Select(membership => (int?)membership.StaffId)
             .FirstOrDefaultAsync(cancellationToken);
@@ -206,7 +214,7 @@ public sealed class InboundTicketEmailProcessor(
             ? TicketPriority.Urgent
             : TicketPriority.Medium;
         var ticket = new Ticket {
-            ClientId = customerRecord.Id, Client = customerRecord, ProjectId = project.Id, Requester = requester,
+            ClientId = customerRecord.Id, Client = customerRecord, Requester = requester,
             Title = Clip(title, 160), Description = Clip(string.IsNullOrWhiteSpace(body) ? "Ticket submitted by email." : body, 5000),
             Priority = priority, Status = TicketStatus.Open, SupportLevel = SupportLevel.L1, AssigneeId = assigneeId,
             CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow, SourceEmailMessageId = sourceId, EmailThreadMessageId = message.MessageId is { Length: > 0 } originalMessageId ? originalMessageId[..Math.Min(originalMessageId.Length, 320)] : null
@@ -219,7 +227,16 @@ public sealed class InboundTicketEmailProcessor(
         return true;
     }
 
-    private string CursorPath => Path.Combine(environment.ContentRootPath, "App_Data", "inbound-mail-cursor.json");
+    private string GetCursorPath(TicketEmailOptions settings)
+    {
+        var filename = "inbound-mail-cursor.json";
+        if (settings.IsOutlook) {
+            var mailboxKey = $"{settings.TenantId}/{settings.UserName.Trim().ToLowerInvariant()}";
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mailboxKey)));
+            filename = $"inbound-mail-cursor-{hash}.json";
+        }
+        return Path.Combine(environment.ContentRootPath, "App_Data", "Runtime", filename);
+    }
 
     private async Task<bool> ProcessStaffReplyAsync(MimeMessage message, AitsStaffUser staff, string sourceId, CancellationToken cancellationToken)
     {
@@ -230,7 +247,7 @@ public sealed class InboundTicketEmailProcessor(
             return false;
         }
         var ticket = await db.Tickets.Include(t => t.Requester).Include(t => t.Client).SingleOrDefaultAsync(t => t.Id == ticketNumber.Value, cancellationToken);
-        if (ticket is null || !ticket.ProjectId.HasValue || !await db.StaffProjects.AnyAsync(m => m.StaffId == staff.Id && m.ProjectId == ticket.ProjectId && m.SupportLevel == ticket.SupportLevel && m.Project!.ClientId == ticket.ClientId, cancellationToken)) {
+        if (ticket is null || !await db.CustomerAgents.AnyAsync(m => m.StaffId == staff.Id && m.ClientId == ticket.ClientId && m.SupportLevel == ticket.SupportLevel, cancellationToken)) {
             logger.LogWarning("Staff email reply from {StaffId} did not match an assigned project and support level for ticket {TicketId}.", staff.Id, ticketNumber.Value);
             return false;
         }
@@ -253,9 +270,9 @@ public sealed class InboundTicketEmailProcessor(
     private async Task SendAgentReplyToCustomerAsync(Ticket ticket, string body, IReadOnlyCollection<TicketAttachment> files, CancellationToken cancellationToken)
     {
         var settings = options.CurrentValue;
-        var password = settings.Password ?? credentials.Read();
+        if (settings.IsOutlook && !settings.Enabled) return;
         if (!MailAddress.TryCreate(ticket.Requester?.Email, out var recipient)) throw new InvalidOperationException("Agent reply could not be sent because the ticket requester email is invalid.");
-        if (string.IsNullOrWhiteSpace(password) || !MailAddress.TryCreate(settings.FromAddress, out var from)) throw new InvalidOperationException("Agent reply could not be sent because outgoing mailbox settings are incomplete.");
+        if (!MailAddress.TryCreate(settings.FromAddress, out var from)) throw new InvalidOperationException("Agent reply could not be sent because outgoing mailbox settings are incomplete.");
         var subject = TicketEmailSubject.Reply(ticket);
         using var mail = new System.Net.Mail.MailMessage {
             From = new MailAddress(from.Address, settings.FromName),
@@ -275,29 +292,26 @@ public sealed class InboundTicketEmailProcessor(
             var stream = new MemoryStream(file.Data, writable: false);
             mail.Attachments.Add(new Attachment(stream, file.FileName, file.ContentType));
         }
-        using var smtp = new SmtpClient(settings.Host, settings.Port) { EnableSsl = true, UseDefaultCredentials = false, Credentials = new NetworkCredential(settings.UserName, password), DeliveryMethod = SmtpDeliveryMethod.Network };
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await smtp.SendMailAsync(mail, timeout.Token);
+        await mailbox.SendAsync(settings, mail, cancellationToken);
         ticket.EmailThreadMessageId = outgoingMessageId;
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private InboundMailboxCursor? ReadCursor()
+    private InboundMailboxCursor? ReadCursor(string cursorPath)
     {
-        try { return File.Exists(CursorPath) ? JsonSerializer.Deserialize<InboundMailboxCursor>(File.ReadAllText(CursorPath)) : null; }
+        try { return File.Exists(cursorPath) ? JsonSerializer.Deserialize<InboundMailboxCursor>(File.ReadAllText(cursorPath)) : null; }
         catch (Exception exception) when (exception is IOException or JsonException) {
             logger.LogWarning("Inbound mailbox cursor could not be read ({ErrorType}); initializing from the current mailbox.", exception.GetType().Name);
             return null;
         }
     }
 
-    private void WriteCursor(InboundMailboxCursor cursor)
+    private void WriteCursor(string cursorPath, InboundMailboxCursor cursor)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(CursorPath)!);
-        var temporaryPath = CursorPath + ".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(cursorPath)!);
+        var temporaryPath = cursorPath + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(cursor));
-        File.Move(temporaryPath, CursorPath, true);
+        File.Move(temporaryPath, cursorPath, true);
     }
 
     private sealed record InboundMailboxCursor(uint UidValidity, uint LastUid, uint[]? RetryUids = null);
@@ -305,8 +319,7 @@ public sealed class InboundTicketEmailProcessor(
     private async Task SendConfirmationAsync(MailAddress sender, Ticket ticket, bool reply, int attachmentCount, CancellationToken cancellationToken)
     {
         var settings = options.CurrentValue;
-        var password = settings.Password ?? credentials.Read();
-        if (string.IsNullOrWhiteSpace(password)) throw new InvalidOperationException("Ticket acknowledgement could not be sent because outgoing mailbox credentials are not configured.");
+        if (settings.IsOutlook && !settings.Enabled) return;
         if (!MailAddress.TryCreate(settings.FromAddress, out var from)) throw new InvalidOperationException("Ticket acknowledgement could not be sent because the sender email address is invalid.");
         var subject = reply ? TicketEmailSubject.Reply(ticket) : TicketEmailSubject.Base(ticket);
         var intro = reply
@@ -315,9 +328,9 @@ public sealed class InboundTicketEmailProcessor(
         var body = reply
             ? $"{intro}{AttachmentConfirmation(attachmentCount)}"
             : $"{intro}\r\n\r\nTicket number: #{ticket.Id:D4}\r\nPriority: {ticket.Priority}\r\nSupport team: {ticket.SupportLevel}.{AttachmentConfirmation(attachmentCount)}\r\n\r\nOur team will follow up by email.";
-        var supportAddressIsValid = MailAddress.TryCreate(settings.SupportAddress, out var supportAddress);
+        MailAddress.TryCreate(settings.SupportAddress, out var supportAddress);
         var replySubject = TicketEmailSubject.Reply(ticket);
-        var replyUrl = supportAddressIsValid
+        var replyUrl = supportAddress is not null
             ? $"mailto:{Uri.EscapeDataString(supportAddress!.Address)}?subject={Uri.EscapeDataString(replySubject)}"
             : null;
         var details = new List<(string Label, string Value)> {
@@ -336,7 +349,7 @@ public sealed class InboundTicketEmailProcessor(
             BodyEncoding = Encoding.UTF8,
             SubjectEncoding = Encoding.UTF8
         };
-        if (supportAddressIsValid)
+        if (supportAddress is not null)
             mail.ReplyToList.Add(supportAddress);
         var outgoingMessageId = MimeKit.Utils.MimeUtils.GenerateMessageId();
         mail.Headers.Add("Message-ID", outgoingMessageId);
@@ -348,12 +361,7 @@ public sealed class InboundTicketEmailProcessor(
         // customer files; embedding the brand logo makes it appear as an attachment.
         mail.AlternateViews.Add(TicketEmailHtml.CreateView(html));
         mail.To.Add(sender);
-        using var smtp = new SmtpClient(settings.Host, settings.Port) {
-            EnableSsl = true, UseDefaultCredentials = false, Credentials = new NetworkCredential(settings.UserName, password), DeliveryMethod = SmtpDeliveryMethod.Network
-        };
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await smtp.SendMailAsync(mail, timeout.Token);
+        await mailbox.SendAsync(settings, mail, cancellationToken);
         ticket.EmailThreadMessageId = outgoingMessageId;
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -364,15 +372,14 @@ public sealed class InboundTicketEmailProcessor(
 
     private async Task NotifyAgentsOfCustomerReplyAsync(Ticket ticket, MimeMessage customerMessage, string body, IReadOnlyCollection<TicketAttachment> files, CancellationToken cancellationToken)
     {
-        if (!options.CurrentValue.Enabled || !ticket.ProjectId.HasValue) return;
-        var recipients = await db.StaffProjects.AsNoTracking()
-            .Where(m => m.ProjectId == ticket.ProjectId && m.SupportLevel == ticket.SupportLevel && m.Project!.ClientId == ticket.ClientId &&
+        if (!options.CurrentValue.Enabled) return;
+        var recipients = await db.CustomerAgents.AsNoTracking()
+            .Where(m => m.ClientId == ticket.ClientId && m.SupportLevel == ticket.SupportLevel &&
                 m.Staff!.IsActive && db.InternalAccounts.Any(a => a.DeskUserId == m.StaffId && a.Role == AccountRole.AitsUser && a.IsApproved && a.IsActive && a.Email == m.Staff.Email))
             .Select(m => new { m.StaffId, Email = m.Staff!.Email }).Distinct().ToListAsync(cancellationToken);
         var settings = options.CurrentValue;
-        var password = settings.Password ?? credentials.Read();
         var fromAddress = string.IsNullOrWhiteSpace(settings.FromAddress) ? settings.UserName : settings.FromAddress;
-        if (string.IsNullOrWhiteSpace(password) || !MailAddress.TryCreate(fromAddress, out var from)) return;
+        if (!MailAddress.TryCreate(fromAddress, out var from)) return;
         foreach (var staffRecipient in recipients) {
             if (!MailAddress.TryCreate(staffRecipient.Email, out var recipient)) continue;
             using var mail = new System.Net.Mail.MailMessage {
@@ -399,10 +406,7 @@ public sealed class InboundTicketEmailProcessor(
             foreach (var file in files)
                 mail.Attachments.Add(new Attachment(new MemoryStream(file.Data, writable: false), file.FileName, file.ContentType));
             try {
-                using var smtp = new SmtpClient(settings.Host, settings.Port) { EnableSsl = true, UseDefaultCredentials = false, Credentials = new NetworkCredential(settings.UserName, password), DeliveryMethod = SmtpDeliveryMethod.Network };
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                await smtp.SendMailAsync(mail, timeout.Token);
+                await mailbox.SendAsync(settings, mail, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
                 logger.LogWarning("Customer reply notification for ticket {TicketId} could not be sent ({ErrorType}).", ticket.Id, exception.GetType().Name);

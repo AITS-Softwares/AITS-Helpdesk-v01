@@ -6,6 +6,8 @@
     var users = (List<DeskUser>)ViewBag.Users;
     var customers = (List<Client>)ViewBag.Clients;
     var internalUser = User.IsInRole("Admin") || User.IsInRole("AitsUser");
+    var customerTicketEmails = (List<string>)ViewBag.CustomerTicketEmails;
+    var selectedCustomerTicketEmail = ViewBag.SelectedCustomerTicketEmail as string;
 }
 <div class="page-heading"><div><a asp-action="Index">← Back to tickets</a><h1>@ViewData["Title"]</h1><p class="muted">Give your team the context they need to help.</p></div></div>
 <form asp-action="Save" method="post" enctype="multipart/form-data" class="panel form-panel">
@@ -20,10 +22,18 @@
     {
         <label for="accountCustomer">Customer</label>
         <input id="accountCustomer" value="@(customers.Find(c => c.Id == Model.ClientId)?.Name)" readonly aria-describedby="accountCustomerNote" />
-        <small id="accountCustomerNote" class="muted">@(internalUser ? "Customer is fixed for this ticket." : "Automatically linked to your account.")</small>
+        <small id="accountCustomerNote" class="muted">@(internalUser ? "Customer is fixed for this ticket." : "Your customer account's company is fixed.")</small>
     }
     <label asp-for="Title"></label><input asp-for="Title" maxlength="160" placeholder="A short summary of the issue" />
     <label asp-for="Description"></label><textarea asp-for="Description" rows="3" maxlength="5000" data-auto-grow data-min-height="100" data-max-height="320" class="ticket-description-input" placeholder="What happened? Include any useful details."></textarea>
+    @if (Model.Id == 0) {
+        <section class="ticket-photo-upload">
+            <label for="ticketFiles">Attachments <span class="optional-label">Optional</span></label>
+            <input id="ticketFiles" name="files" type="file" multiple aria-describedby="ticketFilesHelp" />
+            <small id="ticketFilesHelp" class="muted">Choose up to 10 files. Maximum 10 MB each and 25 MB total.</small>
+        </section>
+    }
+    @if (Model.Id != 0) {
     <section class="ticket-photo-upload">
         <label for="photo">Attachments <span class="optional-label">Optional</span></label>
         <input id="photo" name="photo" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="photoHelp photoError" />
@@ -34,6 +44,7 @@
             <div id="currentPhoto" class="photo-preview"><img src="@Url.Action("Photo", new { id = Model.Id })" alt="Current ticket photo" loading="lazy" /><label class="project-choice"><input type="checkbox" name="removePhoto" value="true" /> Remove current photo</label></div>
         }
     </section>
+    }
     <div class="form-grid">
         <div>
             @if (internalUser)
@@ -43,8 +54,15 @@
             }
             else
             {
-                <label for="accountRequester">Requester</label>
-                <input id="accountRequester" value="@(users.Find(u => u.Id == Model.RequesterId)?.Name)" readonly />
+                <label for="requesterEmail">Email for ticket updates</label>
+                <select id="requesterEmail" name="requesterEmail" required>
+                    <option value="">Select an email address</option>
+                    @foreach (var email in customerTicketEmails)
+                    {
+                        <option value="@email" selected="@(string.Equals(email, selectedCustomerTicketEmail, StringComparison.OrdinalIgnoreCase))">@email</option>
+                    }
+                </select>
+                <small class="muted">Only email addresses in your customer's Ticket email / domain list are available.</small>
             }
         </div>
         @if (internalUser)
@@ -74,6 +92,7 @@
             const preview = document.getElementById('newPhotoPreview');
             const previewImage = document.getElementById('photoPreviewImage');
             const currentPhoto = document.getElementById('currentPhoto');
+            if (photoInput) {
             let photoUrl;
             function updatePhotoPreview() {
                 if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = undefined; }
@@ -98,6 +117,7 @@
             photoInput.addEventListener('change', updatePhotoPreview);
             document.getElementById('clearPhoto').addEventListener('click', () => { photoInput.value = ''; updatePhotoPreview(); });
             window.addEventListener('pagehide', () => { if (photoUrl) URL.revokeObjectURL(photoUrl); });
+            }
             const customer = document.getElementById('ticketClient') || { value: '@Model.ClientId', addEventListener: () => {} };
             const requester = document.getElementById('RequesterId');
             function filterRequesters() {

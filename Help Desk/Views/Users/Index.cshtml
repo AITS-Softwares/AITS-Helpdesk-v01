@@ -3,7 +3,7 @@
     var staff = (bool)ViewBag.IsStaff;
     var customers = (List<Client>)ViewBag.Clients;
     var enabledUserIds = (HashSet<int>)ViewBag.EnabledUserIds;
-    var staffProjects = staff ? (Dictionary<int, List<string>>)ViewBag.StaffProjects : new Dictionary<int, List<string>>();
+    var staffCustomers = staff ? (Dictionary<int, List<string>>)ViewBag.StaffCustomers : new Dictionary<int, List<string>>();
     ViewData["Title"] = staff ? "Agents" : "Customer users";
 }
 <div class="page-heading">
@@ -27,7 +27,7 @@
             <tr><td><strong>@user.Name</strong></td><td>@user.Email</td><td>@user.Department</td>
             @if (!staff) { <td>@customers.Find(c => c.Id == user.ClientId)?.Name</td> }
             @if (staff) {
-                <td class="project-summary">@if (staffProjects.TryGetValue(user.Id, out var assigned)) { @foreach (var customer in assigned) { <div>@customer</div> } } else { <span class="muted">No customers assigned</span> }</td>
+                <td class="project-summary">@if (staffCustomers.TryGetValue(user.Id, out var assigned)) { @foreach (var customer in assigned) { <div>@customer</div> } } else { <span class="muted">No customers assigned</span> }</td>
             }
             <td><div class="row-actions">
                 @if (staff && User.IsInRole("Admin")) { <a asp-action="AssignCustomers" asp-route-id="@user.Id">Assign customers</a> }

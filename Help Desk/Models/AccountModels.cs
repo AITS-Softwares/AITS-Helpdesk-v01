@@ -64,6 +64,7 @@ public class ProvisionAccountViewModel
     [ValidateNever] public List<DeskUser> Users { get; set; } = [];
     [ValidateNever] public DeskUser? SelectedUser { get; set; }
     [ValidateNever] public bool AlreadyEnabled { get; set; }
+    [ValidateNever] public bool IsReset { get; set; }
 }
 
 public class StaffSignupViewModel : SetupAdminViewModel
@@ -95,6 +96,7 @@ public class PasswordResetRequestItem
 {
     public int RequestId { get; set; }
     public int? AccountId { get; set; }
+    public int? DeskUserId { get; set; }
     public string Email { get; set; } = "";
     public DateTime RequestedAt { get; set; }
 }

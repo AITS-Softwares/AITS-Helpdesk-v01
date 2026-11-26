@@ -8,10 +8,9 @@ public class MyWorkController(CurrentAccess access) : Controller
 {
     public async Task<IActionResult> Index(int? companyId)
     {
-        var projects = access.Projects.AsNoTracking().Include(p => p.Client);
-        var list = await projects.OrderBy(p => p.Client!.Name).ThenBy(p => p.Name).ToListAsync();
-        ViewBag.Companies = list.Select(p => p.Client!).DistinctBy(c => c.Id).ToList();
+        var list = await access.TicketCompanies.AsNoTracking().OrderBy(customer => customer.Name).ToListAsync();
+        ViewBag.Companies = list;
         ViewBag.CompanyId = companyId;
-        return View(companyId.HasValue ? list.Where(p => p.ClientId == companyId).ToList() : list);
+        return View(companyId.HasValue ? list.Where(customer => customer.Id == companyId).ToList() : list);
     }
 }

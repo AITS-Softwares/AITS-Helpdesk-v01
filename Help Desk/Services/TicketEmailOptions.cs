@@ -2,6 +2,12 @@ namespace Help_Desk.Services;
 
 public class TicketEmailOptions
 {
+    public string Provider { get; set; } = "Gmail";
+    public bool IsOutlook => string.Equals(Provider, "Outlook", StringComparison.OrdinalIgnoreCase);
+    public string? TenantId { get; set; }
+    public string? ClientId { get; set; }
+    public string? ProtectedClientSecret { get; set; }
+    public int FetchIntervalSeconds { get; set; } = 30;
     public bool Enabled { get; set; }
     public bool IncomingEnabled { get; set; }
     public string IncomingHost { get; set; } = "imap.gmail.com";

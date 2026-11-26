@@ -13,7 +13,7 @@ public class LegacyImportDbContext(DbContextOptions<LegacyImportDbContext> optio
     {
         model.Entity<Client>().ToTable("Companies");
         model.Entity<UserEditViewModel>().ToTable("Users");
-        model.Entity<Ticket>().Ignore(t => t.ProjectId).Ignore(t => t.Project).Ignore(t => t.Requester).Ignore(t => t.Assignee).Ignore(t => t.Client);
+        model.Entity<Ticket>().Ignore(t => t.Requester).Ignore(t => t.Assignee).Ignore(t => t.Client);
         model.Entity<Ticket>().ToTable("Tickets");
         model.Entity<TicketComment>().ToTable("Comments");
         model.Entity<TicketComment>().HasOne(c => c.Ticket).WithMany(t => t.Comments).HasForeignKey(c => c.TicketId);

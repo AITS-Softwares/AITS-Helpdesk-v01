@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Help_Desk.Models;
 
-public enum TicketStatus { Open, InProgress, Resolved, Closed }
+public enum TicketStatus { Open, InProgress, Resolved, Closed, Reopened }
 public enum TicketPriority { Low, Medium, High, Urgent }
 public enum SupportLevel { L1 = 1, L2 = 2, L3 = 3 }
 public enum TicketSeverity { Low, Medium, High, Critical }
@@ -17,24 +17,12 @@ public class Client
     [StringLength(30)] public string? GstNumber { get; set; }
     [StringLength(2000), ValidateNever] public string EmailDomains { get; set; } = "";
     [StringLength(40)] public string? Phone { get; set; }
-}
-public class CompanyProject
-{
-    public int Id { get; set; }
-    public int ClientId { get; set; }
-    [Required, StringLength(120)] public string Name { get; set; } = "";
-    [ValidateNever, JsonIgnore] public Client? Client { get; set; }
-}
-public class StaffProject
-{
-    [EnumDataType(typeof(SupportLevel))] public SupportLevel SupportLevel { get; set; } = SupportLevel.L1;
-    public int StaffId { get; set; }
-    public int ProjectId { get; set; }
-    [ValidateNever, JsonIgnore] public AitsStaffUser? Staff { get; set; }
-    [ValidateNever, JsonIgnore] public CompanyProject? Project { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string? CustomerPassword { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string? ConfirmCustomerPassword { get; set; }
 }
 public class CustomerAgent
 {
+    [EnumDataType(typeof(SupportLevel))] public SupportLevel SupportLevel { get; set; } = SupportLevel.L1;
     public int ClientId { get; set; }
     public int StaffId { get; set; }
     [ValidateNever, JsonIgnore] public Client? Client { get; set; }
@@ -62,6 +50,8 @@ public sealed class AitsStaffUser : DeskUser
 public class UserEditViewModel
 {
     public int Id { get; set; }
+    public string Password { get; set; } = "";
+    public string ConfirmPassword { get; set; } = "";
     [EnumDataType(typeof(UserType))] public UserType UserType { get; set; }
     public int? ClientId { get; set; }
     [Required, StringLength(80)] public string Name { get; set; } = "";
@@ -79,10 +69,8 @@ public class Ticket
 {
     [EnumDataType(typeof(SupportLevel))] public SupportLevel SupportLevel { get; set; } = SupportLevel.L1;
     [EnumDataType(typeof(TicketSeverity))] public TicketSeverity Severity { get; set; } = TicketSeverity.Medium;
-    public int? ProjectId { get; set; }
     [StringLength(320)] public string? SourceEmailMessageId { get; set; }
     [StringLength(320)] public string? EmailThreadMessageId { get; set; }
-    [ValidateNever, JsonIgnore] public CompanyProject? Project { get; set; }
     [ValidateNever, JsonIgnore] public Client? Client { get; set; }
     [ValidateNever, JsonIgnore] public ClientDeskUser? Requester { get; set; }
     [ValidateNever, JsonIgnore] public AitsStaffUser? Assignee { get; set; }
@@ -147,7 +135,6 @@ public class TicketComment
 }
 public class DeskData
 {
-    public List<CompanyProject> Projects { get; set; } = [];
     public int SchemaVersion { get; set; }
     public List<Client> Clients { get; set; } = [];
     public List<DeskUser> Users { get; set; } = [];
@@ -156,8 +143,6 @@ public class DeskData
 public class TicketListViewModel
 {
     public int? ClientId { get; set; }
-    public int? ProjectId { get; set; }
-    public List<CompanyProject> Projects { get; set; } = [];
     public List<Client> Clients { get; set; } = [];
     public List<Ticket> Tickets { get; set; } = [];
     public List<DeskUser> Users { get; set; } = [];
@@ -166,19 +151,13 @@ public class TicketListViewModel
     public TicketPriority? Priority { get; set; }
 }
 
-public class StaffProjectsViewModel
+public class StaffCustomersViewModel
 {
     [ValidateNever] public DeskUser Staff { get; set; } = new AitsStaffUser();
     [ValidateNever] public List<Client> Customers { get; set; } = [];
     public List<int> SelectedClientIds { get; set; } = [];
 }
 
-public class ProjectTeamViewModel
-{
-    public CompanyProject Project { get; set; } = new();
-    public List<AitsStaffUser> Staff { get; set; } = [];
-    public List<StaffProject> Members { get; set; } = [];
-}
 public class TicketEscalation
 {
     public int Id { get; set; }

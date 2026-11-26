@@ -8,12 +8,12 @@ namespace Help_Desk.Services;
 
 public class TicketCreatedEmails(HelpDeskDbContext db, IOptionsMonitor<TicketEmailOptions> options)
 {
-    public async Task<int> QueueAsync(Ticket ticket, TicketEmailKind kind = TicketEmailKind.Created)
+    public async Task<int> QueueAsync(Ticket ticket, TicketEmailKind kind = TicketEmailKind.Created, bool includeCustomerConfirmation = false)
     {
-        if (!options.CurrentValue.Enabled || !ticket.ProjectId.HasValue) return 0;
+        if (!options.CurrentValue.Enabled) return 0;
         var targetLevel = ticket.SupportLevel;
-        var recipients = await db.StaffProjects.AsNoTracking()
-            .Where(m => m.ProjectId == ticket.ProjectId && m.SupportLevel == targetLevel && m.Project!.ClientId == ticket.ClientId && m.Staff!.IsActive &&
+        var recipients = await db.CustomerAgents.AsNoTracking()
+            .Where(m => m.ClientId == ticket.ClientId && m.SupportLevel == targetLevel && m.Staff!.IsActive &&
                 db.InternalAccounts.Any(a => a.DeskUserId == m.StaffId && a.Role == AccountRole.AitsUser && a.IsApproved && a.IsActive && a.Email == m.Staff.Email))
             .Select(m => new { m.StaffId, m.Staff!.Email }).ToListAsync();
         var queued = 0;
@@ -23,9 +23,19 @@ public class TicketCreatedEmails(HelpDeskDbContext db, IOptionsMonitor<TicketEma
             db.TicketEmailNotifications.Add(new TicketEmailNotification {
                 Kind = kind, AlertDueAt = kind == TicketEmailKind.AutoEscalated ? DateTime.UtcNow : DateTime.MinValue,
                 TargetLevel = targetLevel, Ticket = ticket, StaffId = recipient.StaffId, CompanyId = ticket.ClientId,
-                ProjectId = ticket.ProjectId.Value, RecipientEmail = address.Address
+                RecipientEmail = address.Address
             });
             queued++;
+        }
+        if (kind == TicketEmailKind.Created && includeCustomerConfirmation &&
+            MailAddress.TryCreate(ticket.Requester?.Email?.Trim(), out var customerAddress) && customerAddress is not null) {
+            db.TicketEmailNotifications.Add(new TicketEmailNotification {
+                Kind = TicketEmailKind.CustomerCreated,
+                TargetLevel = targetLevel,
+                Ticket = ticket,
+                CompanyId = ticket.ClientId,
+                RecipientEmail = customerAddress.Address
+            });
         }
         return queued;
     }

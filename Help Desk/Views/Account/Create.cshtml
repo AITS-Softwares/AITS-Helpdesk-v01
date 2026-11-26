@@ -184,10 +184,102 @@
                 outline: none;
             }
 
+        .password-field {
+            position: relative;
+        }
+
+        .password-field input {
+            padding-right: 3rem !important;
+        }
+
+        .password-toggle {
+            position: absolute;
+            top: 50%;
+            right: 0.4rem;
+            display: grid;
+            place-items: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            padding: 0.4rem;
+            transform: translateY(-50%);
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: #64748b;
+            cursor: pointer;
+        }
+
+        .password-toggle:hover, .password-toggle:focus-visible {
+            background: #eef2ff;
+            color: #4f46e5;
+            outline: none;
+        }
+
+        .password-toggle svg {
+            width: 1.2rem;
+            height: 1.2rem;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .form-actions {
+            gap: 0.7rem;
+        }
+
+        button.button {
+            padding: 0.6rem 1.2rem;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #4f46e5, #6d55e8);
+            box-shadow: 0 4px 10px #4f46e533;
+            font-size: 0.95rem;
+        }
+
+        button.button:hover, button.button:focus {
+            background: linear-gradient(135deg, #4338ca, #5b46d6);
+        }
+
+        .form-actions > a:not(.button) {
+            display: inline-flex;
+            min-height: 2.5rem;
+            align-items: center;
+            padding: 0 0.9rem;
+            border: 1px solid #fecaca;
+            border-radius: 8px;
+            background: #fff5f5;
+            color: #dc2626;
+            font-weight: 600;
+        }
+
+        .form-actions > a:not(.button):hover, .form-actions > a:not(.button):focus {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
         p.muted, p.notice {
             margin-top: 0;
             margin-bottom: 1rem;
         }
+
+        body { background: #f6f8fc; color: #17263b; }
+        .page-heading { margin: 22px 0 20px; padding: 0; text-align: left; }
+        .page-heading h1 { margin: 8px 0 6px; color: #17263b; font-size: 32px; letter-spacing: -0.7px; }
+        .page-heading .muted { margin: 0; color: #66748a; font-size: 13px; }
+        .page-heading a { margin-bottom: 6px; color: #4f46e5; font-size: 12px; }
+        .form-panel { width: min(100% - 36px, 680px); max-width: 680px; margin: 0 auto 36px; padding: 24px 30px; gap: 9px; border: 1px solid #e1e7ef; border-radius: 15px; box-shadow: 0 10px 30px #17263b0d; }
+        .form-panel label { margin: 3px 0 0; background: transparent; color: #263753; font-size: 13px; font-weight: 700; }
+        .form-panel input[type="text"], .form-panel input[type="email"], .form-panel input[type="password"], .form-panel select { min-height: 43px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #17263b; font-size: 14px; }
+        .form-panel input[readonly] { background: #f1f4f8; color: #52627a; }
+        .form-panel .password-field { max-width: 460px; }
+        .form-panel .password-field input { padding-right: 48px !important; }
+        .form-panel .password-toggle { right: 6px; width: 36px; height: 36px; padding: 7px; }
+        .form-panel small.muted { margin: -3px 0 5px; color: #66748a; font-size: 12px; }
+        .form-panel .form-actions { margin-top: 8px; padding-top: 15px; border-top: 1px solid #e2e8f0; }
+        .form-panel .form-actions .button { min-height: 42px; }
+        .form-panel .form-actions > a:not(.button) { justify-content: center; min-height: 40px; }
+
         /* Responsive */
         @@media (max-width: 520px) {
             .form-panel
@@ -196,6 +288,8 @@
             margin: 1rem;
             padding: 1.5rem 2rem;
         }
+
+        .form-panel { width: calc(100% - 28px); padding: 20px 18px; }
 
         .page-heading h1 {
             font-size: 1.75rem;
@@ -224,11 +318,10 @@
                asp-action="@backAction"
                asp-route-clients="@(!Model.Staff)">← Back to accounts</a>
             <h1>@ViewData["Title"]</h1>
-            <p class="muted">
-                @(Model.SelectedUser is null
-                                ? "Choose a directory user to enable their sign-in."
-                                : "The selected person and account type are fixed to their directory record.")
-            </p>
+            @if (Model.SelectedUser is null)
+            {
+                <p class="muted">Choose a directory user to enable their sign-in.</p>
+            }
         </div>
     </div>
 
@@ -285,11 +378,7 @@
             <label for="fixedAccountType">Account type</label>
             <input id="fixedAccountType"
                    value="@(Model.Staff ? "Agent" : "Customer user")"
-                   readonly
-                   aria-describedby="fixedAccountNote" />
-            <small id="fixedAccountNote" class="muted">
-                Automatically determined from this person's saved user group. It cannot be changed here.
-            </small>
+                   readonly />
 
             @if (!Model.Staff)
             {
@@ -297,7 +386,7 @@
                 <input id="selectedUserCustomer" value="@Model.SelectedUser.Client?.Name" readonly />
             }
 
-            @if (Model.AlreadyEnabled)
+            @if (Model.AlreadyEnabled && !Model.IsReset)
             {
                 <p class="notice" role="status">Sign-in is already enabled for this user or email.</p>
                 <div class="form-actions">
@@ -309,25 +398,21 @@
             }
             else
             {
-                <label asp-for="Password">Initial password</label>
-                <input asp-for="Password"
-                       type="password"
-                       minlength="8"
-                       maxlength="128"
-                       autocomplete="new-password"
-                       required />
+                <label asp-for="Password">@(Model.IsReset ? "New password" : "Initial password")</label>
+                <div class="password-field">
+                    <input asp-for="Password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required />
+                    <button class="password-toggle" type="button" aria-controls="Password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                </div>
                 <small class="muted">Use at least 8 characters.</small>
 
                 <label asp-for="ConfirmPassword">Confirm password</label>
-                <input asp-for="ConfirmPassword"
-                       type="password"
-                       minlength="8"
-                       maxlength="128"
-                       autocomplete="new-password"
-                       required />
+                <div class="password-field">
+                    <input asp-for="ConfirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required />
+                    <button class="password-toggle" type="button" aria-controls="ConfirmPassword" aria-label="Show confirm password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                </div>
 
                 <div class="form-actions">
-                    <button class="button" type="submit">Create sign-in account</button>
+                    <button class="button" type="submit">@(Model.IsReset ? "Reset password" : "Create sign-in account")</button>
                     <a asp-controller="@backController"
                        asp-action="@backAction"
                        asp-route-clients="@(!Model.Staff)">Cancel</a>
@@ -335,5 +420,16 @@
             }
         </form>
     }
+<script>
+    document.querySelectorAll('.password-toggle').forEach(button => {
+        button.addEventListener('click', () => {
+            const input = document.getElementById(button.getAttribute('aria-controls'));
+            const visible = input.type === 'password';
+            input.type = visible ? 'text' : 'password';
+            button.setAttribute('aria-pressed', String(visible));
+            button.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} ${input.id === 'ConfirmPassword' ? 'confirm password' : 'password'}`);
+        });
+    });
+</script>
 </body>
 </html>

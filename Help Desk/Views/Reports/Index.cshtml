@@ -1,0 +1,228 @@
+@model EodTicketReportViewModel
+@using Help_Desk.Services
+@{
+    ViewData["Title"] = "EOD Reports"; var open = Model.Tickets.Count(ticket => ticket.Status == TicketStatus.Open); var inProgress = Model.Tickets.Count(ticket => ticket.Status == TicketStatus.InProgress);
+}
+<style>
+    .report-page {
+        max-width: 84rem;
+        margin: 0 auto;
+        padding: clamp(.75rem,3vw,2rem);
+        color: #1b2733
+    }
+
+    .report-hero {
+        border: 1px solid #dfe4ed;
+        border-radius: 16px;
+        padding: clamp(1.25rem,4vw,2rem);
+        margin-bottom: 1.25rem;
+        background: #fff;
+        box-shadow: 0 8px 24px #17263b0a
+    }
+
+        .report-hero h1 {
+            margin: 0 0 .4rem;
+            color: #17263b;
+            font-size: clamp(1.7rem,4vw,2.4rem);
+            letter-spacing: -.03em
+        }
+
+        .report-hero p {
+            margin: 0;
+            color: #66748a
+        }
+
+    .report-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .65rem;
+        margin-top: 1.25rem
+    }
+
+    .report-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .7rem;
+        margin-top: 1.25rem
+    }
+
+    .report-stat {
+        padding: .75rem 1rem;
+        border: 1px solid #e5eaf1;
+        border-radius: .8rem;
+        background: #f8fafc;
+        min-width: 9rem
+    }
+
+        .report-stat strong {
+            color: #17263b;
+            font-size: 1.55rem;
+            display: block
+        }
+
+        .report-stat span {
+            color: #66748a;
+            font-size: .84rem
+        }
+
+    .report-filter {
+        display: grid;
+        grid-template-columns: 2fr repeat(5,minmax(120px,1fr)) auto;
+        gap: .7rem;
+        align-items: end
+    }
+
+        .report-filter label {
+            display: grid;
+            gap: .3rem;
+            font-size: .8rem;
+            font-weight: 700;
+            color: #526176
+        }
+
+        .report-filter input, .report-filter select {
+            min-width: 0;
+            padding: .65rem;
+            border: 1px solid #d5dde4;
+            border-radius: .5rem;
+            background: #fff;
+            font: inherit
+        }
+
+    .report-table-wrap {
+        overflow: auto
+    }
+
+    .report-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: .9rem
+    }
+
+        .report-table th {
+            text-align: left;
+            background: #f3f6f8;
+            color: #526176;
+            font-size: .76rem;
+            text-transform: uppercase;
+            letter-spacing: .04em
+        }
+
+        .report-table th, .report-table td {
+            padding: .8rem;
+            border-bottom: 1px solid #e3e8ed;
+            vertical-align: top
+        }
+
+            .report-table td small {
+                display: block;
+                color: #69778a;
+                margin-top: .2rem
+            }
+
+    .report-tag {
+        display: inline-block;
+        padding: .2rem .5rem;
+        border-radius: 1rem;
+        background: #e4f1f0;
+        color: #0b5f6b;
+        font-size: .76rem;
+        font-weight: 700
+    }
+
+    .report-priority-Urgent {
+        color: #b3261e
+    }
+
+    .report-priority-High {
+        color: #a55d00
+    }
+
+    @@media print {
+        .sidebar, .topbar, footer, .report-filter, .report-actions {
+            display: none !important
+        }
+
+        .shell {
+            margin: 0
+        }
+
+        .report-page {
+            padding: 0
+        }
+
+        .report-hero {
+            box-shadow: none;
+            background: #fff;
+            color: #14263a;
+            padding: 0
+        }
+
+            .report-hero p, .report-stat span {
+                color: #526176
+            }
+
+        .report-stat {
+            background: #f3f6f8;
+            color: #14263a
+        }
+
+        .report-table {
+            font-size: 8pt
+        }
+
+            .report-table th, .report-table td {
+                padding: 5px
+            }
+    }
+
+    @@media(max-width:900px) {
+        .report-filter {
+            grid-template-columns: repeat(2,1fr)
+        }
+    }
+</style>
+<div class="report-page">
+    <section class="report-hero"><h1>Report</h1><p>Open and in-progress tickets, generated @TicketTiming.ToIndiaTime(Model.GeneratedAt).ToString("dd MMM yyyy, hh:mm tt") IST.</p><div class="report-stats"><div class="report-stat"><strong>@open</strong><span>Open tickets</span></div><div class="report-stat"><strong>@inProgress</strong><span>In progress</span></div><div class="report-stat"><strong>@Model.Tickets.Count</strong><span>Total active</span></div><div class="report-stat"><strong>@Model.Tickets.Count(ticket => ticket.AssigneeId is null)</strong><span>Unassigned</span></div></div><div class="report-actions"><a class="button" asp-action="Settings">Delivery settings</a><a class="button secondary" asp-action="Export" asp-route-search="@Model.Search" asp-route-clientId="@Model.ClientId" asp-route-assigneeId="@Model.AssigneeId" asp-route-priority="@Model.Priority" asp-route-createdFrom="@Model.CreatedFrom" asp-route-createdTo="@Model.CreatedTo">Export CSV</a><button class="button secondary" type="button" onclick="window.print()">Print report</button></div></section>
+    <form method="get" class="panel report-filter">
+        <label>Search<input name="search" value="@Model.Search" placeholder="Ticket, customer, agent" /></label><label>
+            Customer
+            <select name="clientId">
+                <option value="">All customers</option>@foreach(var client in Model.Clients){
+                <option value="@client.Id" selected="@(client.Id == Model.ClientId)">@client.Name</option>
+                                }
+            </select>
+        </label><label>
+            Agent
+            <select name="assigneeId">
+                <option value="">All agents</option>@foreach(var agent in Model.Agents){
+                <option value="@agent.Id" selected="@(agent.Id == Model.AssigneeId)">@agent.Name</option>
+                                }
+            </select>
+        </label><label>
+            Priority
+            <select name="priority">
+                <option value="">All priorities</option>@foreach(var item in Enum.GetValues<TicketPriority>()){
+                <option value="@item" selected="@(item == Model.Priority)">@item</option>
+                                }
+            </select>
+        </label><label>Created from<input name="createdFrom" type="date" value="@Model.CreatedFrom?.ToString("yyyy-MM-dd")" /></label><label>Created to<input name="createdTo" type="date" value="@Model.CreatedTo?.ToString("yyyy-MM-dd")" /></label><button class="button" type="submit">Apply filters</button>
+    </form>
+    <section class="panel">
+        <div class="panel-heading"><div><h2>Active ticket detail</h2><p>@Model.Tickets.Count ticket(s) match the selected filters.</p></div></div><div class="report-table-wrap">
+            <table class="report-table">
+                <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Priority</th><th>Requester email</th><th>Assigned agent</th><th>Created / age</th><th>Deadline</th></tr></thead>
+                <tbody>
+                    @if (!Model.Tickets.Any())
+                    {
+                        <tr><td colspan="8" class="muted">No open or in-progress tickets match these filters.</td></tr>
+                    }
+                    @foreach (var ticket in Model.Tickets)
+                    {
+                        <tr><td><a asp-controller="Tickets" asp-action="Details" asp-route-id="@ticket.Id">#@ticket.Id.ToString("D4")</a><small>@ticket.Title</small></td><td>@ticket.Client?.Name</td><td><span class="report-tag">@ticket.Status</span><small>@ticket.SupportLevel</small></td><td class="report-priority-@ticket.Priority">@ticket.Priority</td><td>@ticket.Requester?.Email</td><td>@(ticket.Assignee?.Name ?? "Unassigned")</td><td>@TicketTiming.ToIndiaTime(ticket.CreatedAt).ToString("dd MMM yyyy")<small>@TicketTiming.Duration(DateTime.UtcNow - ticket.CreatedAt)</small></td><td>@TicketTiming.ToIndiaTime(TicketTiming.DueAt(ticket)).ToString("dd MMM yyyy, hh:mm tt")<small>Updated @TicketTiming.ToIndiaTime(ticket.UpdatedAt).ToString("dd MMM, hh:mm tt")</small></td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>

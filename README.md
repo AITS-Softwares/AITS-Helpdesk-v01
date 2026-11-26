@@ -227,3 +227,8 @@ The AddTatOverdueNotifications migration runs on startup.
 Open **TAT settings** in the administrator sidebar (`/TatSettings`). Set Low, Medium, High and Urgent resolution targets in whole calendar hours (1–8,760), then choose **Save TAT settings**. Defaults are initially 72, 24, 8 and 4 hours. Settings are stored in SQL Server and take effect immediately for new tickets. Saving policy settings preserves existing ticket deadlines. Changing a ticket's priority applies the latest priority target unless a ticket-specific override is supplied. A custom TAT field is blank for tickets using standard priority targets; clearing a saved override restores the current priority default. The clock always starts at ticket creation.
 
 The AddPriorityTatSettings migration creates the settings table, preserves legacy deadlines and identifies existing custom targets. Restart the updated application once to apply this migration.
+
+## GST business-name lookup
+
+The customer form looks up the legal business name after a complete GSTIN is entered by calling the Frappe India Compliance method `/api/method/india_compliance.gst_india.utils.gstin_info.get_gstin_info`. In **Settings > GST Settings**, enter the Frappe site URL and API key and API secret. The site URL can include `/app/home`; the lookup uses the site origin. Frappe API credentials are stored protected on the server and sent only in the `Authorization: token <key>:<secret>` header. Successful lookups are cached in memory for 30 days. The Frappe site must have the India Compliance app and an accessible GST lookup method. If lookup is unavailable, the GSTIN remains editable and the name can be entered manually.
+

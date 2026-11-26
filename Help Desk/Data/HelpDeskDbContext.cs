@@ -12,9 +12,7 @@ public class HelpDeskDbContext(DbContextOptions<HelpDeskDbContext> options) : Db
     public DbSet<ClientDeskUser> ClientUsers => Set<ClientDeskUser>();
     public IQueryable<DeskAccount> AccountsWithUsers => Accounts.Include(a => ((InternalAccount)a).Staff).Include(a => ((ClientAccount)a).ClientUser);
     public DbSet<DeskAccount> Accounts => Set<DeskAccount>();
-    public DbSet<StaffProject> StaffProjects => Set<StaffProject>();
     public DbSet<CustomerAgent> CustomerAgents => Set<CustomerAgent>();
-    public DbSet<CompanyProject> Projects => Set<CompanyProject>();
     public DbSet<Client> Companies => Set<Client>();
     public DbSet<DeskUser> Users => Set<DeskUser>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
@@ -25,18 +23,21 @@ public class HelpDeskDbContext(DbContextOptions<HelpDeskDbContext> options) : Db
     public DbSet<TicketEmailNotification> TicketEmailNotifications => Set<TicketEmailNotification>();
     public DbSet<TicketActivity> TicketActivities => Set<TicketActivity>();
     public DbSet<TicketComment> Comments => Set<TicketComment>();
+    public DbSet<EodReportSettings> EodReportSettings => Set<EodReportSettings>();
     public DbSet<DatabaseState> DatabaseStates => Set<DatabaseState>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.Entity<EodReportSettings>().Property(setting => setting.Id).ValueGeneratedNever();
+        model.Entity<EodReportSettings>().ToTable("EodReportSettings", table => table.HasCheckConstraint("CK_EodReportSettings_Singleton", "Id = 1"));
         model.Entity<TatPolicy>().Property(p => p.Id).ValueGeneratedNever();
         model.Entity<TatPolicy>().ToTable("TatPolicies", t => t.HasCheckConstraint("CK_TatPolicy_Values", "Id = 1 AND LowHours BETWEEN 1 AND 8760 AND MediumHours BETWEEN 1 AND 8760 AND HighHours BETWEEN 1 AND 8760 AND UrgentHours BETWEEN 1 AND 8760 AND L1ResponseHours BETWEEN 1 AND 8760 AND L2ResponseHours BETWEEN 1 AND 8760"));
         model.Entity<TicketEscalation>().HasOne(e => e.Ticket).WithMany().HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<TatPolicy>().Property(p => p.Id).ValueGeneratedNever();
         model.Entity<TatPolicy>().ToTable("TatPolicies", t => t.HasCheckConstraint("CK_TatPolicy_Values", "Id = 1 AND LowHours BETWEEN 1 AND 8760 AND MediumHours BETWEEN 1 AND 8760 AND HighHours BETWEEN 1 AND 8760 AND UrgentHours BETWEEN 1 AND 8760 AND L1ResponseHours BETWEEN 1 AND 8760 AND L2ResponseHours BETWEEN 1 AND 8760"));
         model.Entity<TicketEscalation>().HasOne(e => e.Staff).WithMany().HasForeignKey(e => e.StaffId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<StaffProject>().Property(m => m.SupportLevel).HasDefaultValue(SupportLevel.L1);
-        model.Entity<StaffProject>().ToTable("StaffProjects", t => t.HasCheckConstraint("CK_StaffProject_Level", "SupportLevel BETWEEN 1 AND 3"));
+        model.Entity<CustomerAgent>().Property(m => m.SupportLevel).HasDefaultValue(SupportLevel.L1);
+        model.Entity<CustomerAgent>().ToTable("CustomerAgents", t => t.HasCheckConstraint("CK_CustomerAgent_Level", "SupportLevel BETWEEN 1 AND 3"));
         model.Entity<TicketEmailNotification>().HasOne(n => n.Ticket).WithMany().HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<TicketEmailNotification>().HasOne(n => n.Staff).WithMany().HasForeignKey(n => n.StaffId).OnDelete(DeleteBehavior.SetNull);
         model.Entity<TicketEmailNotification>().HasIndex(n => new { n.TicketId, n.StaffId, n.Kind, n.AlertDueAt }).IsUnique().HasFilter("[StaffId] IS NOT NULL");
@@ -69,21 +70,13 @@ public class HelpDeskDbContext(DbContextOptions<HelpDeskDbContext> options) : Db
         model.Entity<AitsStaffUser>().Property(s => s.IsActive).HasDefaultValue(true);
         model.Entity<AitsStaffUser>().ToTable("AitsStaff", t => { t.HasCheckConstraint("CK_AitsStaff_Type", "UserType = 1 AND ClientId IS NULL"); t.HasTrigger("TR_AitsStaff_GroupUniqueness"); t.UseSqlOutputClause(false); });
         model.Entity<ClientDeskUser>().ToTable("ClientUsers", t => { t.HasCheckConstraint("CK_ClientUser_Company", "UserType = 0 AND ClientId IS NOT NULL"); t.HasTrigger("TR_ClientUsers_GroupUniqueness"); t.UseSqlOutputClause(false); });
-        model.Entity<StaffProject>().HasKey(p => new { p.StaffId, p.ProjectId });
-        model.Entity<StaffProject>().HasOne(p => p.Staff).WithMany().HasForeignKey(p => p.StaffId).OnDelete(DeleteBehavior.Cascade);
-        model.Entity<StaffProject>().HasOne(p => p.Project).WithMany().HasForeignKey(p => p.ProjectId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<CustomerAgent>().HasKey(assignment => new { assignment.ClientId, assignment.StaffId });
         model.Entity<CustomerAgent>().HasOne(assignment => assignment.Client).WithMany().HasForeignKey(assignment => assignment.ClientId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<CustomerAgent>().HasOne(assignment => assignment.Staff).WithMany().HasForeignKey(assignment => assignment.StaffId).OnDelete(DeleteBehavior.Cascade);
-        model.Entity<CompanyProject>().Property(p => p.Name).UseCollation("Latin1_General_100_CI_AS");
-        model.Entity<CompanyProject>().HasIndex(p => new { p.ClientId, p.Name }).IsUnique();
-        model.Entity<CompanyProject>().HasAlternateKey(p => new { p.ClientId, p.Id });
-        model.Entity<CompanyProject>().HasOne(p => p.Client).WithMany().HasForeignKey(p => p.ClientId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Ticket>().Property(t => t.Status).IsConcurrencyToken();
         model.Entity<Ticket>().Property(t => t.SupportLevel).IsConcurrencyToken();
         model.Entity<Ticket>().Property(t => t.AssigneeId).IsConcurrencyToken();
         model.Entity<Ticket>().HasIndex(t => t.SourceEmailMessageId).IsUnique().HasFilter("[SourceEmailMessageId] IS NOT NULL");
-        model.Entity<Ticket>().HasOne(t => t.Project).WithMany().HasForeignKey(t => new { t.ClientId, t.ProjectId }).HasPrincipalKey(p => new { p.ClientId, p.Id }).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Ticket>().HasOne(t => t.Client).WithMany().HasForeignKey(t => t.ClientId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Ticket>().HasOne(t => t.Requester).WithMany().HasForeignKey(t => t.RequesterId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Ticket>().HasOne(t => t.Assignee).WithMany().HasForeignKey(t => t.AssigneeId).OnDelete(DeleteBehavior.Restrict);
@@ -92,7 +85,7 @@ public class HelpDeskDbContext(DbContextOptions<HelpDeskDbContext> options) : Db
         model.Entity<Ticket>().ToTable("Tickets", t => {
             t.HasCheckConstraint("CK_Ticket_Level", "SupportLevel BETWEEN 1 AND 3");
             t.HasCheckConstraint("CK_Ticket_Severity", "Severity BETWEEN 0 AND 3");
-            t.HasCheckConstraint("CK_Ticket_Status", "Status BETWEEN 0 AND 3");
+            t.HasCheckConstraint("CK_Ticket_Status", "Status BETWEEN 0 AND 4");
             t.HasCheckConstraint("CK_Ticket_Priority", "Priority BETWEEN 0 AND 3");
         });
         model.Entity<TicketActivity>().HasOne(a => a.Ticket).WithMany().HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);

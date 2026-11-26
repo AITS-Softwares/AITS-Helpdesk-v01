@@ -2,54 +2,69 @@
 @{
     ViewData["Title"] = Model.Id == 0 ? "Add customer" : "Edit customer";
     var acceptedRules = (Model.EmailDomains ?? "").Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    var hasPrimaryLoginAccount = (bool?)ViewBag.HasPrimaryLoginAccount ?? false;
 }
-<div class="page-heading"><div><a asp-action="Index">← Back to customers</a><h1>@ViewData["Title"]</h1></div></div>
+<div class="page-heading customer-create-heading"><div><a asp-action="Index">← Back to customers</a><h1>@ViewData["Title"]</h1></div></div>
+<style>.customer-create-heading{justify-content:flex-start;text-align:left}.customer-edit-form{max-width:860px;margin-inline:auto}.customer-edit-form .form-actions>a{display:inline-flex;min-height:40px;align-items:center;padding:0 15px;border:1px solid #fecaca;border-radius:9px;background:#fff5f5;color:#dc2626;font-weight:700;text-decoration:none}.customer-edit-form .form-actions>a:hover{background:#fee2e2;color:#b91c1c}</style>
 <form asp-action="Save" method="post" class="panel form-panel customer-edit-form" id="customerEditForm">
     <input asp-for="Id" type="hidden" />
-    <input asp-for="Email" type="hidden" id="ContactEmail" />
     <input asp-for="EmailDomains" type="hidden" id="EmailDomains" />
     <div asp-validation-summary="All" class="validation"></div>
     <label asp-for="Name">Customer Name</label>
     <input asp-for="Name" maxlength="120" />
     <label asp-for="GstNumber">GST Number</label>
-    <input asp-for="GstNumber" maxlength="15" minlength="15" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" placeholder="27ABCDE1234F1Z5" autocapitalize="characters" />
+    <input asp-for="GstNumber" maxlength="15" minlength="15" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" placeholder="27ABCDE1234F1Z5" autocapitalize="characters" aria-describedby="gstLookupStatus" />
     <span asp-validation-for="GstNumber" class="validation"></span>
-    <section class="customer-contact-entry" aria-labelledby="contactEmailHeading">
-        <label id="contactEmailHeading">Contact Email / Domain</label>
+    <small id="gstLookupStatus" class="muted" role="status" aria-live="polite">Enter a complete GSTIN to look up its registered business name.</small>
+    <section class="customer-contact-entry customer-signin-email" aria-labelledby="signinEmailHeading">
+        <label id="signinEmailHeading" asp-for="Email">Company email for sign-in</label>
+        <input asp-for="Email" type="email" maxlength="160" placeholder="name@company.com" autocomplete="email" required />
+        <span asp-validation-for="Email" class="validation"></span>
+    </section>
+    <section class="customer-contact-entry" aria-labelledby="ticketEmailHeading">
+        <label id="ticketEmailHeading">Ticket creation email / domain</label>
         <div class="customer-contact-list" id="emailRuleList">
             <div class="customer-contact-row customer-contact-primary">
-                <input id="primaryContactInput" type="text" value="@Model.Email" maxlength="160" placeholder="name@company.com or company.com" aria-label="Contact email or domain" required />
-                <button class="customer-contact-add" type="button" id="addEmailRule" aria-label="Add another email address or domain" title="Add another email address or domain">+</button>
+                <input type="text" value="@(acceptedRules.FirstOrDefault() ?? "")" maxlength="160" placeholder="name@company.com or company.com" aria-label="Required ticket email address or domain" required />
+                <button class="customer-contact-add" type="button" id="addEmailRule" aria-label="Add another ticket email address or domain" title="Add another ticket email address or domain">+</button>
             </div>
-            @foreach (var rule in acceptedRules) {
+            @foreach (var rule in acceptedRules.Skip(1)) {
                 <div class="customer-contact-row"><input type="text" value="@rule" maxlength="160" placeholder="name@company.com or company.com" aria-label="Additional email address or domain" /><button type="button" class="customer-contact-remove" aria-label="Remove entry" title="Remove entry">×</button></div>
             }
         </div>
-        <small class="muted">Enter an email address or a domain. Each entry can create tickets for this customer.</small>
+        <small class="muted">Enter at least one email address or domain for ticket creation. Add more with +. These entries do not change the company sign-in email.</small>
     </section>
     <label asp-for="Phone">Phone number</label>
     <input asp-for="Phone" maxlength="40" />
+    @if (Model.Id == 0 || !hasPrimaryLoginAccount) {
+        <section class="customer-login-password" aria-label="Customer password">
+            @if (Model.Id != 0) { <p class="muted">This customer does not have a sign-in password yet. Set one here to enable customer login.</p> }
+            <label asp-for="CustomerPassword">@(Model.Id == 0 ? "Password" : "Set password")</label>
+            <div class="customer-password-field"><input asp-for="CustomerPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" /><button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" data-password-toggle="CustomerPassword"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+            <span asp-validation-for="CustomerPassword" class="validation"></span>
+            <label asp-for="ConfirmCustomerPassword">Confirm password</label>
+            <div class="customer-password-field"><input asp-for="ConfirmCustomerPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" /><button type="button" class="password-toggle" aria-label="Show confirm password" aria-pressed="false" data-password-toggle="ConfirmCustomerPassword"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+            <span asp-validation-for="ConfirmCustomerPassword" class="validation"></span>
+        </section>
+    }
     <div class="form-actions"><button class="button" type="submit">Save Customer</button><a asp-action="Index">Cancel</a></div>
 </form>
 <script>
 (() => {
     const form = document.getElementById('customerEditForm');
     const list = document.getElementById('emailRuleList');
-    const primary = document.getElementById('ContactEmail');
-    const primaryInput = document.getElementById('primaryContactInput');
     const hidden = document.getElementById('EmailDomains');
     const addButton = document.getElementById('addEmailRule');
-    if (!form || !list || !primary || !primaryInput || !hidden || !addButton) return;
+    if (!form || !list || !hidden || !addButton) return;
 
     const sync = () => {
-        primary.value = primaryInput.value.trim();
-        hidden.value = Array.from(list.querySelectorAll('.customer-contact-row:not(.customer-contact-primary) input'))
+        hidden.value = Array.from(list.querySelectorAll('.customer-contact-row input'))
             .map(input => input.value.trim()).filter(Boolean).join('\n');
     };
     addButton.addEventListener('click', () => {
         const row = document.createElement('div');
         row.className = 'customer-contact-row';
-        row.innerHTML = '<input type="text" maxlength="160" placeholder="name@company.com or company.com" aria-label="Additional email address or domain"><button type="button" class="customer-contact-remove" aria-label="Remove entry" title="Remove entry">×</button>';
+        row.innerHTML = '<input type="text" maxlength="160" placeholder="name@company.com or company.com" aria-label="Additional ticket email address or domain"><button type="button" class="customer-contact-remove" aria-label="Remove entry" title="Remove entry">×</button>';
         list.append(row);
         row.querySelector('input').focus();
     });
@@ -60,5 +75,59 @@
     list.addEventListener('input', sync);
     form.addEventListener('submit', sync);
     sync();
+})();
+</script>
+<script>
+(() => {
+    document.querySelectorAll('[data-password-toggle]').forEach(toggle => toggle.addEventListener('click', () => {
+        const input = document.getElementById(toggle.dataset.passwordToggle);
+        if (!input) return;
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        toggle.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} ${toggle.dataset.passwordToggle === 'CustomerPassword' ? 'password' : 'confirm password'}`);
+        toggle.setAttribute('aria-pressed', String(visible));
+    }));
+})();
+</script>
+<script>
+(() => {
+    const gst = document.getElementById('GstNumber');
+    const name = document.getElementById('Name');
+    const status = document.getElementById('gstLookupStatus');
+    if (!gst || !name || !status) return;
+    let timer;
+    let lastValue = '';
+    let controller;
+    gst.addEventListener('input', () => {
+        gst.value = gst.value.toUpperCase();
+        const value = gst.value.trim();
+        clearTimeout(timer);
+        if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value)) {
+            lastValue = '';
+            controller?.abort();
+            status.textContent = value.length === 15 ? 'Checking GSTIN…' : 'Enter a complete GSTIN to look up its registered business name.';
+            return;
+        }
+        if (value === lastValue) return;
+        timer = setTimeout(async () => {
+            controller?.abort();
+            controller = new AbortController();
+            lastValue = value;
+            status.textContent = 'Looking up registered business name…';
+            try {
+                const response = await fetch(`/Clients/LookupGst?gstin=${encodeURIComponent(value)}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+                let data;
+                try { data = await response.json(); }
+                catch { throw new Error('The GST lookup service returned an invalid response. Check GST Settings and try again.'); }
+                if (gst.value.trim() !== value) return;
+                if (!response.ok) throw new Error(data.error || 'Lookup failed.');
+                name.value = data.legalName;
+                name.dispatchEvent(new Event('input', { bubbles: true }));
+                status.textContent = `Registered GST business name: ${data.legalName}`;
+            } catch (error) {
+                if (error.name !== 'AbortError') status.textContent = error.message || 'GST name lookup failed.';
+            }
+        }, 650);
+    });
 })();
 </script>

@@ -23,8 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Remove="App_Data/demo*;App_Data/**/*.bak;App_Data/helpdesk.*;App_Data/*preview*;App_Data/*backup*" />
-    <None Remove="App_Data/demo*;App_Data/**/*.bak;App_Data/helpdesk.*;App_Data/*preview*;App_Data/*backup*" />
+    <Content Remove="App_Data/**/*" />
+    <None Remove="App_Data/**/*" />
+    <Content Remove="tmp/**/*" />
+    <None Remove="tmp/**/*" />
   </ItemGroup>
 </Project>
 

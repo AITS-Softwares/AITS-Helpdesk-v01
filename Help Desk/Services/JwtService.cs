@@ -25,9 +25,13 @@ public class JwtService
         if (!string.IsNullOrEmpty(configured)) key = Encoding.UTF8.GetBytes(configured);
         else
         {
-            var directory = Path.Combine(environment.ContentRootPath, "App_Data");
+            var directory = Path.Combine(environment.ContentRootPath, "App_Data", "Security", "Jwt");
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, "jwt-signing.key");
+            var legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "jwt-signing.key");
+            var previousOrganizedPath = Path.Combine(environment.ContentRootPath, "App_Data", "Security", "jwt-signing.key");
+            if (!File.Exists(path) && File.Exists(previousOrganizedPath)) File.Copy(previousOrganizedPath, path);
+            if (!File.Exists(path) && File.Exists(legacyPath)) File.Copy(legacyPath, path);
             if (!File.Exists(path))
             {
                 try { using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None); file.Write(RandomNumberGenerator.GetBytes(64)); }

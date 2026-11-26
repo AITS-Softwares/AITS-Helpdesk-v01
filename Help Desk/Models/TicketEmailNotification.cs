@@ -4,7 +4,7 @@ namespace Help_Desk.Models;
 
 public enum TicketEmailStatus { Pending, Processing, Sent, Retry, Failed, Skipped }
 
-public enum TicketEmailKind { Created, TatOverdue, AutoEscalated }
+public enum TicketEmailKind { Created, TatOverdue, AutoEscalated, CustomerCreated }
 
 public class TicketEmailNotification
 {
@@ -17,7 +17,6 @@ public class TicketEmailNotification
     public int? StaffId { get; set; }
     public AitsStaffUser? Staff { get; set; }
     public int CompanyId { get; set; }
-    public int ProjectId { get; set; }
     [Required, StringLength(160)] public string RecipientEmail { get; set; } = "";
     public TicketEmailStatus Status { get; set; }
     public int Attempts { get; set; }

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Mail;
 using System.Text;
 using Help_Desk.Models;
@@ -6,7 +5,7 @@ using Microsoft.Extensions.Options;
 
 namespace Help_Desk.Services;
 
-public sealed class TicketReplyEmails(IOptionsMonitor<TicketEmailOptions> options, EmailCredentialStore credentials)
+public sealed class TicketReplyEmails(IOptionsMonitor<TicketEmailOptions> options, SupportMailboxTransport mailbox)
 {
     public async Task<string?> SendToRequesterAsync(Ticket ticket, string body, IReadOnlyCollection<TicketAttachment> files, CancellationToken cancellationToken = default)
     {
@@ -18,9 +17,6 @@ public sealed class TicketReplyEmails(IOptionsMonitor<TicketEmailOptions> option
         var fromAddress = string.IsNullOrWhiteSpace(settings.FromAddress) ? settings.UserName : settings.FromAddress;
         if (!MailAddress.TryCreate(fromAddress, out var from))
             throw new InvalidOperationException("Outgoing email settings are incomplete.");
-        var password = settings.Password ?? credentials.Read();
-        if (string.IsNullOrWhiteSpace(settings.Host) || string.IsNullOrWhiteSpace(settings.UserName) || string.IsNullOrWhiteSpace(password))
-            throw new InvalidOperationException("SMTP credentials are not configured.");
 
         var subject = TicketEmailSubject.Reply(ticket);
         using var mail = new MailMessage {
@@ -43,15 +39,7 @@ public sealed class TicketReplyEmails(IOptionsMonitor<TicketEmailOptions> option
             mail.Attachments.Add(new Attachment(stream, file.FileName, file.ContentType));
         }
 
-        using var smtp = new SmtpClient(settings.Host, settings.Port) {
-            EnableSsl = true,
-            UseDefaultCredentials = false,
-            Credentials = new NetworkCredential(settings.UserName, password),
-            DeliveryMethod = SmtpDeliveryMethod.Network
-        };
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await smtp.SendMailAsync(mail, timeout.Token);
+        await mailbox.SendAsync(settings, mail, cancellationToken);
         return messageId;
     }
 }

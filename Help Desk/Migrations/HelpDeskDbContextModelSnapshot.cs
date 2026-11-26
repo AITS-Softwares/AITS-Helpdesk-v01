@@ -42,6 +42,36 @@ namespace Help_Desk.Migrations
                     b.ToTable("DatabaseStates");
                 });
 
+            modelBuilder.Entity("Help_Desk.Models.EodReportSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("LastSentOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RecipientEmails")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<TimeOnly>("SendTime")
+                        .HasColumnType("time");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EodReportSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EodReportSettings_Singleton", "Id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Help_Desk.Models.Client", b =>
                 {
                     b.Property<int>("Id")
@@ -82,31 +112,6 @@ namespace Help_Desk.Migrations
                     b.ToTable("Companies", (string)null);
                 });
 
-            modelBuilder.Entity("Help_Desk.Models.CompanyProject", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int>("ClientId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("nvarchar(120)")
-                        .UseCollation("Latin1_General_100_CI_AS");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ClientId", "Name")
-                        .IsUnique();
-
-                    b.ToTable("Projects");
-                });
-
             modelBuilder.Entity("Help_Desk.Models.CustomerAgent", b =>
                 {
                     b.Property<int>("ClientId")
@@ -115,11 +120,19 @@ namespace Help_Desk.Migrations
                     b.Property<int>("StaffId")
                         .HasColumnType("int");
 
+                    b.Property<int>("SupportLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.HasKey("ClientId", "StaffId");
 
                     b.HasIndex("StaffId");
 
-                    b.ToTable("CustomerAgents");
+                    b.ToTable("CustomerAgents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerAgent_Level", "SupportLevel BETWEEN 1 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("Help_Desk.Models.DeskAccount", b =>
@@ -265,29 +278,6 @@ namespace Help_Desk.Migrations
                     b.ToTable("PasswordResetRequests");
                 });
 
-            modelBuilder.Entity("Help_Desk.Models.StaffProject", b =>
-                {
-                    b.Property<int>("StaffId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ProjectId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("SupportLevel")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(1);
-
-                    b.HasKey("StaffId", "ProjectId");
-
-                    b.HasIndex("ProjectId");
-
-                    b.ToTable("StaffProjects", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_StaffProject_Level", "SupportLevel BETWEEN 1 AND 3");
-                        });
-                });
-
             modelBuilder.Entity("Help_Desk.Models.TatPolicy", b =>
                 {
                     b.Property<int>("Id")
@@ -355,9 +345,6 @@ namespace Help_Desk.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
-                    b.Property<int?>("ProjectId")
-                        .HasColumnType("int");
-
                     b.Property<int>("RequesterId")
                         .HasColumnType("int");
 
@@ -403,8 +390,6 @@ namespace Help_Desk.Migrations
                         .IsUnique()
                         .HasFilter("[SourceEmailMessageId] IS NOT NULL");
 
-                    b.HasIndex("ClientId", "ProjectId");
-
                     b.ToTable("Tickets", null, t =>
                         {
                             t.HasCheckConstraint("CK_Ticket_Level", "SupportLevel BETWEEN 1 AND 3");
@@ -413,7 +398,7 @@ namespace Help_Desk.Migrations
 
                             t.HasCheckConstraint("CK_Ticket_Severity", "Severity BETWEEN 0 AND 3");
 
-                            t.HasCheckConstraint("CK_Ticket_Status", "Status BETWEEN 0 AND 3");
+                            t.HasCheckConstraint("CK_Ticket_Status", "Status BETWEEN 0 AND 4");
                         });
                 });
 
@@ -562,9 +547,6 @@ namespace Help_Desk.Migrations
 
                     b.Property<DateTime>("NextAttemptAt")
                         .HasColumnType("datetime2");
-
-                    b.Property<int>("ProjectId")
-                        .HasColumnType("int");
 
                     b.Property<string>("RecipientEmail")
                         .IsRequired()
@@ -727,17 +709,6 @@ namespace Help_Desk.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
-            modelBuilder.Entity("Help_Desk.Models.CompanyProject", b =>
-                {
-                    b.HasOne("Help_Desk.Models.Client", "Client")
-                        .WithMany()
-                        .HasForeignKey("ClientId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Client");
-                });
-
             modelBuilder.Entity("Help_Desk.Models.CustomerAgent", b =>
                 {
                     b.HasOne("Help_Desk.Models.Client", "Client")
@@ -777,25 +748,6 @@ namespace Help_Desk.Migrations
                     b.Navigation("CompletedBy");
                 });
 
-            modelBuilder.Entity("Help_Desk.Models.StaffProject", b =>
-                {
-                    b.HasOne("Help_Desk.Models.CompanyProject", "Project")
-                        .WithMany()
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Help_Desk.Models.AitsStaffUser", "Staff")
-                        .WithMany()
-                        .HasForeignKey("StaffId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Project");
-
-                    b.Navigation("Staff");
-                });
-
             modelBuilder.Entity("Help_Desk.Models.Ticket", b =>
                 {
                     b.HasOne("Help_Desk.Models.AitsStaffUser", "Assignee")
@@ -815,17 +767,9 @@ namespace Help_Desk.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Help_Desk.Models.CompanyProject", "Project")
-                        .WithMany()
-                        .HasForeignKey("ClientId", "ProjectId")
-                        .HasPrincipalKey("ClientId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.Navigation("Assignee");
 
                     b.Navigation("Client");
-
-                    b.Navigation("Project");
 
                     b.Navigation("Requester");
                 });

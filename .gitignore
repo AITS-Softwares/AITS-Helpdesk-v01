@@ -2,6 +2,7 @@
 **/bin/
 **/obj/
 **/App_Data/
+**/tmp/
 *.csproj.user
 
 **/__pycache__/
