@@ -1,14 +1,16 @@
 using Microsoft.AspNetCore.DataProtection;
+using System.Security.Cryptography;
 
 namespace Help_Desk.Services;
 
-public class EmailCredentialStore(IDataProtectionProvider provider, IWebHostEnvironment environment)
+public class EmailCredentialStore(IDataProtectionProvider provider, IWebHostEnvironment environment,
+    OutlookSecretProtection outlookProtection)
 {
     private string CredentialPath => Path.Combine(environment.ContentRootPath, "App_Data", "Security", "Email", "smtp-password.protected");
     private IDataProtector Protector => provider.CreateProtector("AitsHelpDesk.SmtpPassword.v1");
 
     public string ProtectOutlookSecret(string tenantId, string clientId, string secret) =>
-        OutlookProtector(tenantId, clientId).Protect(secret);
+        outlookProtection.CreateProtector(Guid.Parse(tenantId).ToString(), Guid.Parse(clientId).ToString()).Protect(secret);
 
     public string? ReadOutlookSecret(TicketEmailOptions settings)
     {
@@ -17,7 +19,14 @@ public class EmailCredentialStore(IDataProtectionProvider provider, IWebHostEnvi
             || !Guid.TryParse(settings.ClientId, out var clientId))
             return null;
 
-        return OutlookProtector(tenantId.ToString(), clientId.ToString()).Unprotect(settings.ProtectedClientSecret);
+        try {
+            return outlookProtection.CreateProtector(tenantId.ToString(), clientId.ToString()).Unprotect(settings.ProtectedClientSecret);
+        }
+        catch (CryptographicException) {
+            // Keep previously saved credentials readable while their original host keys exist.
+            // EmailSettingsStore migrates them to persistent storage on the next settings save.
+            return OutlookProtector(tenantId.ToString(), clientId.ToString()).Unprotect(settings.ProtectedClientSecret);
+        }
     }
 
     private IDataProtector OutlookProtector(string tenantId, string clientId) =>

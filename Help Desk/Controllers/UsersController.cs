@@ -50,6 +50,7 @@ public class UsersController(HelpDeskDbContext db, IPasswordHasher<DeskAccount> 
         var memberships = await db.CustomerAgents.AsNoTracking()
             .Where(membership => membership.StaffId == id).ToListAsync();
         ViewBag.AssignedCustomerIds = memberships.Select(membership => membership.ClientId).Distinct().ToHashSet();
+        ViewBag.SupportLevels = memberships.ToDictionary(membership => membership.ClientId, membership => membership.SupportLevel);
         ViewBag.AssignmentCustomers = await db.Companies.AsNoTracking().OrderBy(customer => customer.Name).ToListAsync();
         var tickets = db.Tickets.AsNoTracking().Where(ticket => user.UserType == UserType.AitsStaff
             ? ticket.AssigneeId == id : ticket.RequesterId == id);
@@ -137,10 +138,13 @@ public class UsersController(HelpDeskDbContext db, IPasswordHasher<DeskAccount> 
         };
         var memberships = await db.CustomerAgents.Where(m => m.StaffId == id).ToListAsync();
         model.SelectedClientIds = memberships.Select(m => m.ClientId).Distinct().ToList();
+        model.SupportLevels = memberships.ToDictionary(m => m.ClientId, m => m.SupportLevel);
+        foreach (var customer in model.Customers)
+            model.SupportLevels.TryAdd(customer.Id, SupportLevel.L1);
         return View(model);
     }
     [Authorize(Roles = "Admin"), HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AssignCustomers(int id, [Bind("SelectedClientIds")] StaffCustomersViewModel model, bool returnToDetails = false)
+    public async Task<IActionResult> AssignCustomers(int id, [Bind("SelectedClientIds,SupportLevels")] StaffCustomersViewModel model, bool returnToDetails = false)
     {
         ViewData["StaffSection"] = true;
         var staff = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.UserType == UserType.AitsStaff);
@@ -151,21 +155,34 @@ public class UsersController(HelpDeskDbContext db, IPasswordHasher<DeskAccount> 
         var customers = await db.Companies.AsNoTracking().OrderBy(customer => customer.Name).ToListAsync();
         if (selectedCustomerIds.Any(customerId => customers.All(customer => customer.Id != customerId)))
             ModelState.AddModelError("", "A selected customer no longer exists. Reload and try again.");
+        foreach (var customerId in selectedCustomerIds) {
+            if (model.SupportLevels.TryGetValue(customerId, out var level) && !Enum.IsDefined(level))
+                ModelState.AddModelError($"SupportLevels[{customerId}]", "Choose L1, L2, or L3.");
+        }
         if (ModelState.IsValid) {
             var current = await db.CustomerAgents.Where(m => m.StaffId == id).ToListAsync();
             var selectedCustomerSet = selectedCustomerIds.ToHashSet();
             db.CustomerAgents.RemoveRange(current.Where(membership => !selectedCustomerSet.Contains(membership.ClientId)));
             var existingCustomerIds = current.Select(membership => membership.ClientId).ToHashSet();
+            foreach (var membership in current.Where(membership => selectedCustomerSet.Contains(membership.ClientId))) {
+                if (model.SupportLevels.TryGetValue(membership.ClientId, out var level))
+                    membership.SupportLevel = level;
+            }
             db.CustomerAgents.AddRange(selectedCustomerIds.Where(customerId => !existingCustomerIds.Contains(customerId))
-                .Select(customerId => new CustomerAgent { StaffId = id, ClientId = customerId, SupportLevel = SupportLevel.L1 }));
+                .Select(customerId => new CustomerAgent { StaffId = id, ClientId = customerId,
+                    SupportLevel = model.SupportLevels.GetValueOrDefault(customerId, SupportLevel.L1) }));
             try {
                 await db.SaveChangesAsync();
-                TempData["Message"] = "Agent customer assignments saved. Existing support levels were kept; new customers use Frontline (L1).";
+                TempData["Message"] = "Agent customer assignments and support levels saved.";
                 return returnToDetails ? RedirectToAction(nameof(Details), new { id }) : RedirectToAction(nameof(AssignCustomers), new { id });
             }
             catch (DbUpdateException) { ModelState.AddModelError("", "Assignments could not be saved. Reload and try again."); }
         }
         model.Staff = staff; model.Customers = customers;
+        var savedLevels = await db.CustomerAgents.AsNoTracking().Where(m => m.StaffId == id)
+            .ToDictionaryAsync(m => m.ClientId, m => m.SupportLevel);
+        foreach (var customer in customers)
+            model.SupportLevels.TryAdd(customer.Id, savedLevels.GetValueOrDefault(customer.Id, SupportLevel.L1));
         return View(model);
     }
     public async Task<IActionResult> Delete(int id)

@@ -185,7 +185,11 @@
 <div class="report-page">
     <section class="report-hero"><h1>Report</h1><p>Open and in-progress tickets, generated @TicketTiming.ToIndiaTime(Model.GeneratedAt).ToString("dd MMM yyyy, hh:mm tt") IST.</p><div class="report-stats"><div class="report-stat"><strong>@open</strong><span>Open tickets</span></div><div class="report-stat"><strong>@inProgress</strong><span>In progress</span></div><div class="report-stat"><strong>@Model.Tickets.Count</strong><span>Total active</span></div><div class="report-stat"><strong>@Model.Tickets.Count(ticket => ticket.AssigneeId is null)</strong><span>Unassigned</span></div></div><div class="report-actions"><a class="button" asp-action="Settings">Delivery settings</a><a class="button secondary" asp-action="Export" asp-route-search="@Model.Search" asp-route-clientId="@Model.ClientId" asp-route-assigneeId="@Model.AssigneeId" asp-route-priority="@Model.Priority" asp-route-createdFrom="@Model.CreatedFrom" asp-route-createdTo="@Model.CreatedTo">Export CSV</a><button class="button secondary" type="button" onclick="window.print()">Print report</button></div></section>
     <form method="get" class="panel report-filter">
-        <label>Search<input name="search" value="@Model.Search" placeholder="Ticket, customer, agent" /></label><label>
+        <label>Search<input name="search" value="@Model.Search" placeholder="Ticket, customer, agent" /></label>
+        <details class="report-filter-details" open>
+            <summary>More filters</summary>
+            <div class="report-filter-fields">
+        <label>
             Customer
             <select name="clientId">
                 <option value="">All customers</option>@foreach(var client in Model.Clients){
@@ -207,6 +211,9 @@
                                 }
             </select>
         </label><label>Created from<input name="createdFrom" type="date" value="@Model.CreatedFrom?.ToString("yyyy-MM-dd")" /></label><label>Created to<input name="createdTo" type="date" value="@Model.CreatedTo?.ToString("yyyy-MM-dd")" /></label><button class="button" type="submit">Apply filters</button>
+
+            </div>
+        </details>
     </form>
     <section class="panel">
         <div class="panel-heading"><div><h2>Active ticket detail</h2><p>@Model.Tickets.Count ticket(s) match the selected filters.</p></div></div><div class="report-table-wrap">
@@ -219,7 +226,16 @@
                     }
                     @foreach (var ticket in Model.Tickets)
                     {
-                        <tr><td><a asp-controller="Tickets" asp-action="Details" asp-route-id="@ticket.Id">#@ticket.Id.ToString("D4")</a><small>@ticket.Title</small></td><td>@ticket.Client?.Name</td><td><span class="report-tag">@ticket.Status</span><small>@ticket.SupportLevel</small></td><td class="report-priority-@ticket.Priority">@ticket.Priority</td><td>@ticket.Requester?.Email</td><td>@(ticket.Assignee?.Name ?? "Unassigned")</td><td>@TicketTiming.ToIndiaTime(ticket.CreatedAt).ToString("dd MMM yyyy")<small>@TicketTiming.Duration(DateTime.UtcNow - ticket.CreatedAt)</small></td><td>@TicketTiming.ToIndiaTime(TicketTiming.DueAt(ticket)).ToString("dd MMM yyyy, hh:mm tt")<small>Updated @TicketTiming.ToIndiaTime(ticket.UpdatedAt).ToString("dd MMM, hh:mm tt")</small></td></tr>
+                        <tr>
+                            <td data-label="Ticket"><a asp-controller="Tickets" asp-action="Details" asp-route-id="@ticket.Id">#@ticket.Id.ToString("D4")</a><small>@ticket.Title</small></td>
+                            <td data-label="Customer">@ticket.Client?.Name</td>
+                            <td data-label="Status"><span class="report-tag">@ticket.Status</span></td>
+                            <td data-label="Priority" class="report-priority-@ticket.Priority">@ticket.Priority</td>
+                            <td data-label="Requester email">@ticket.Requester?.Email</td>
+                            <td data-label="Assigned agent">@(ticket.Assignee?.Name ?? "Unassigned")</td>
+                            <td data-label="Created / age">@TicketTiming.ToIndiaTime(ticket.CreatedAt).ToString("dd MMM yyyy")<small>@TicketTiming.Duration(DateTime.UtcNow - ticket.CreatedAt)</small></td>
+                            <td data-label="Deadline">@TicketTiming.ToIndiaTime(TicketTiming.DueAt(ticket)).ToString("dd MMM yyyy, hh:mm tt")<small>Updated @TicketTiming.ToIndiaTime(ticket.UpdatedAt).ToString("dd MMM, hh:mm tt")</small></td>
+                        </tr>
                     }
                 </tbody>
             </table>

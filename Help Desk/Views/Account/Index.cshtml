@@ -4,6 +4,7 @@
     var companies = (List<Client>)ViewBag.Companies;
     var companyByName = companies.ToDictionary(company => company.Name, company => company, StringComparer.OrdinalIgnoreCase);
     var assignedCustomersByStaff = (Dictionary<int, List<string>>)ViewBag.StaffCustomers;
+    var supportLevels = (Dictionary<(int, int), SupportLevel>)ViewBag.StaffSupportLevels;
     var rows = directory
         .Select(u => new AccountDirectoryRow { User = u, Account = Model.FirstOrDefault(a => a.DeskUserId == u.Id) })
         .Concat(Model.Where(a => a.DeskUserId == null).Select(a => new AccountDirectoryRow { Account = a }))
@@ -392,16 +393,18 @@
     }
 
     .ad-action-menu { position:relative; }
-    .ad-action-menu>summary { display:grid; place-items:center; width:1.9rem; height:1.9rem; border:1px solid var(--line); border-radius:.5rem; color:var(--teal-dark); background:#fff; cursor:pointer; list-style:none; font-size:1.2rem; line-height:1; }
-    .ad-action-menu>summary::-webkit-details-marker { display:none; }
-    .ad-action-menu[open]>summary { background:var(--tint); }
-    .ad-action-menu-panel { position:static; min-width:190px; margin-top:.35rem; padding:.45rem; border:1px solid var(--line); border-radius:.7rem; background:#fff; box-shadow:0 6px 16px #14263a12; }
+    .ad-action-menu>button { display:grid; place-items:center; width:2.25rem; height:2.25rem; padding:0; border:1px solid var(--line); border-radius:.5rem; color:var(--teal-dark); background:#fff; cursor:pointer; font-size:1.2rem; line-height:1; }
+    .ad-action-menu>button:focus-visible { outline:3px solid var(--signal); outline-offset:2px; }
+    .ad-action-menu>button[aria-expanded="true"] { background:var(--tint); }
+    .ad-action-menu-panel { position:fixed; inset:auto; width:225px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; margin:0; padding:.45rem; border:1px solid var(--line); border-radius:.7rem; background:#fff; color:var(--text); box-shadow:0 8px 28px #14263a26; font-family:inherit; }
+    .ad-action-menu-panel::backdrop { background:transparent; }
     .ad-action-menu-panel .ad-actions { display:grid; grid-template-columns:1fr; align-items:stretch; gap:.25rem; }
     .ad-action-menu-panel .ad-actions>* { width:100%; }
     .ad-action-menu-panel .ad-actions form { display:block; }
-    .ad-action-menu-panel .ad-action-icon { display:flex!important; justify-content:flex-start; gap:.55rem; width:100%; min-width:0; height:auto; min-height:2.15rem; padding:.4rem .55rem!important; text-align:left; }
+    .ad-action-menu-panel .ad-action-icon { display:flex!important; justify-content:flex-start; gap:.55rem!important; width:100%; min-width:0; height:auto; min-height:2.5rem; padding:.5rem .65rem!important; text-align:left; }
     .ad-action-menu-panel .ad-action-icon svg { flex:0 0 14px; }
-    .ad-action-menu-panel .ad-action-icon span { position:static; width:auto; height:auto; margin:0; overflow:visible; clip:auto; white-space:nowrap; border:0; }
+    .ad-action-menu-panel .ad-action-icon span { display:inline; position:static; width:auto; max-width:none; height:auto; margin:0; overflow:visible; opacity:1; clip:auto; white-space:normal; border:0; transition:none; }
+    .ad-action-menu-panel .ad-action-icon:hover span,.ad-action-menu-panel .ad-action-icon:focus-visible span { margin:0; }
     .ad-cell-actions { min-width:175px; white-space:nowrap; }
     .ad-action-icon { display:inline-grid!important; place-items:center; flex:0 0 1.9rem; width:1.9rem; min-width:1.9rem; height:1.9rem; min-height:1.9rem; padding:.3rem!important; border-radius:7px!important; }
     .ad-action-icon svg { width:14px; height:14px; }
@@ -410,6 +413,7 @@
     .ad-person-link:hover { color:var(--teal-dark); text-decoration:underline; }
     .ad-chip[href] { color:var(--teal-dark); text-decoration:none; }
     .ad-chip[href]:hover { background:var(--tint); text-decoration:underline; }
+    .ad-assignment-level { display:inline-block; margin-left:.35rem; padding:.05rem .35rem; border-radius:.3rem; background:#dcefeb; color:#115e59; font-size:.75rem; font-weight:700; white-space:nowrap; }
 
         .ad-actions form {
             margin: 0;
@@ -642,6 +646,7 @@
                         var user = row.User;
                         var active = account is not null && account.IsActive && user is not AitsStaffUser { IsActive: false };
                         var initial = string.IsNullOrWhiteSpace(row.Name) ? "?" : row.Name.Trim().Substring(0, 1).ToUpper();
+                        var menuId = user is not null ? $"user-actions-{user.Id}" : $"account-actions-{account!.Id}";
 
                         <tr>
                             <td data-label="Name">
@@ -663,7 +668,7 @@
                                 {
                                     @foreach (var customerName in assignments)
                                     {
-                                        @if (companyByName.TryGetValue(customerName, out var assignedCompany)) { <a class="ad-chip" asp-controller="Clients" asp-action="Details" asp-route-id="@assignedCompany.Id">@customerName</a> }
+                                        @if (companyByName.TryGetValue(customerName, out var assignedCompany)) { <a class="ad-chip" asp-controller="Clients" asp-action="Details" asp-route-id="@assignedCompany.Id">@customerName <span class="ad-assignment-level">@supportLevels[(user.Id, assignedCompany.Id)]</span></a> }
                                         else { <span class="ad-chip">@customerName</span> }
                                     }
                                 }
@@ -693,9 +698,9 @@
                             </td>
 
                             <td class="ad-cell-actions" data-label="Actions">
-                                <details class="ad-action-menu">
-                                    <summary title="Show account actions" aria-label="Show actions for @row.Name">⋮</summary>
-                                    <div class="ad-action-menu-panel"><div class="ad-actions">
+                                <div class="ad-action-menu">
+                                    <button type="button" popovertarget="@menuId" aria-expanded="false" aria-controls="@menuId" title="Show account actions" aria-label="Show actions for @row.Name">⋮</button>
+                                    <div id="@menuId" class="ad-action-menu-panel" popover="auto" aria-label="Actions for @row.Name"><div class="ad-actions">
                                     @if (user is not null)
                                     {
                                         <a class="ad-link action-control ad-action-icon" asp-controller="Users" asp-action="Edit" asp-route-id="@user.Id" title="Edit User" aria-label="Edit @user.Name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Edit</span></a>
@@ -754,7 +759,7 @@
                                         }
                                     }
                                     </div></div>
-                                </details>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -769,3 +774,41 @@
     </section>
 
 </div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const menus = [...document.querySelectorAll('.ad-action-menu-panel[popover]')];
+            const positionMenu = menu => {
+                const trigger = menu.previousElementSibling;
+                const rect = trigger.getBoundingClientRect();
+                const gap = 6;
+                const edge = 12;
+                const left = Math.max(edge, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - edge));
+                const tabs = document.querySelector('.app-tabs');
+                const bottom = tabs?.getClientRects().length ? tabs.getBoundingClientRect().top : window.innerHeight;
+                menu.style.maxHeight = `${Math.max(44, bottom - edge * 2)}px`;
+                const below = rect.bottom + gap;
+                const top = below + menu.offsetHeight <= bottom - edge
+                    ? below
+                    : Math.max(edge, rect.top - menu.offsetHeight - gap);
+                menu.style.left = `${left}px`;
+                menu.style.top = `${top}px`;
+            };
+            menus.forEach(menu => {
+                menu.addEventListener('toggle', event => {
+                    const open = event.newState === 'open';
+                    menu.previousElementSibling.setAttribute('aria-expanded', String(open));
+                    if (open) positionMenu(menu);
+                });
+            });
+            const reposition = () => menus.filter(menu => menu.matches(':popover-open')).forEach(positionMenu);
+            window.addEventListener('resize', reposition);
+            window.addEventListener('scroll', reposition, true);
+            document.addEventListener('submit', event => {
+                const menu = event.target.closest('.ad-action-menu-panel');
+                if (menu?.matches(':popover-open')) menu.hidePopover();
+            });
+        })();
+    </script>
+}

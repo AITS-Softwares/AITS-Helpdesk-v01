@@ -31,6 +31,7 @@ builder.Services.AddScoped<TicketTatPolicy>();
 builder.Services.AddScoped<TatOverdueEmails>();
 builder.Services.AddScoped<AutomaticTicketEscalationService>();
 builder.Services.Configure<TicketEmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.AddSingleton<OutlookSecretProtection>();
 builder.Services.AddSingleton<EmailCredentialStore>();
 builder.Services.AddSingleton<SupportMailboxTransport>();
 builder.Services.AddMemoryCache();

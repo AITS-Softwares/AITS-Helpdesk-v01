@@ -34,6 +34,7 @@ public class ReportsController(HelpDeskDbContext db, EodReportData reports) : Co
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Settings(EodReportSettingsViewModel model, CancellationToken cancellationToken)
     {
+        model.RecipientEmails ??= "";
         var recipients = EodReportDelivery.ParseRecipients(model.RecipientEmails);
         var submitted = model.RecipientEmails.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (submitted.Length != recipients.Count) ModelState.AddModelError(nameof(model.RecipientEmails), "Enter valid email addresses separated by commas, semicolons, or new lines.");

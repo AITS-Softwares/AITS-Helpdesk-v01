@@ -171,6 +171,7 @@ public class AccountController(HelpDeskDbContext db, IPasswordHasher<DeskAccount
             .Where(u => u.UserType == UserType.AitsStaff)
             .OrderBy(u => u.Name).ToListAsync();
         var memberships = await db.CustomerAgents.AsNoTracking().Include(m => m.Client).ToListAsync();
+        ViewBag.StaffSupportLevels = memberships.ToDictionary(m => (m.StaffId, m.ClientId), m => m.SupportLevel);
         ViewBag.StaffCustomers = memberships.GroupBy(m => m.StaffId).ToDictionary(g => g.Key, g => g.Select(m => m.Client!.Name).Distinct().OrderBy(name => name).ToList());
 
         var requests = new List<PasswordResetRequestItem>();

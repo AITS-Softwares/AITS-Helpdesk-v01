@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Help_Desk.Controllers;
 
 [Authorize(Roles = "Admin")]
-public class EmailSettingsController(IOptionsMonitor<TicketEmailOptions> options, EmailSettingsStore store, EmailCredentialStore credentials) : Controller
+public class EmailSettingsController(IOptionsMonitor<TicketEmailOptions> options, EmailSettingsStore store,
+    EmailCredentialStore credentials, ILogger<EmailSettingsController> logger) : Controller
 {
     [HttpGet]
     public IActionResult Index(string? provider)
@@ -126,7 +127,11 @@ public class EmailSettingsController(IOptionsMonitor<TicketEmailOptions> options
             return false;
 
         try { return !string.IsNullOrWhiteSpace(credentials.ReadOutlookSecret(settings)); }
-        catch (CryptographicException) { return false; }
+        catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException) {
+            logger.LogWarning("Saved Outlook credential could not be read ({ErrorType}). Check the Outlook key folder and its permissions.", error.GetType().Name);
+            ViewData["OutlookCredentialWarning"] = "The saved Outlook secret could not be read. Check access to the Outlook encryption-key folder. If the original keys are unavailable, enter the secret value once and save it again on this server.";
+            return false;
+        }
     }
 
     private static void ApplyOutlookServers(EmailSettingsViewModel model)

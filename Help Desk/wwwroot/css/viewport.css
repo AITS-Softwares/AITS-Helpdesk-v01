@@ -1,0 +1,684 @@
+/* Viewport adjustments preserve the existing desktop design and page controls. */
+.sidebar .nav-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sidebar .nav-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+#main-content :where(section, article, form, fieldset, .panel, .form-grid > *, .ticket-content-main),
+.auth-body :where(.auth-panel, .auth-card, form, fieldset) {
+    min-width: 0;
+}
+
+#main-content :where(input, select, textarea),
+.auth-body :where(input, select, textarea) {
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+#main-content :where(h1, h2, h3, dd, a, .validation, .field-validation-error),
+.auth-body :where(h1, h2, a, .validation, .field-validation-error) {
+    overflow-wrap: anywhere;
+}
+
+#main-content :where(.table-scroll, .report-table-wrap, .cu-scroll, .cu-reset-scroll, .ad-scroll) {
+    max-width: 100%;
+    min-width: 0;
+    overscroll-behavior-x: contain;
+}
+
+#main-content .report-table-wrap {
+    overflow-x: auto;
+}
+
+@media screen and (min-width: 721px) {
+    #main-content .report-table-wrap .report-table {
+        min-width: 1280px;
+        font-size: 14px;
+    }
+
+    #main-content .report-table :is(th, td) {
+        padding: 16px;
+        line-height: 1.55;
+    }
+
+    #main-content .report-table th,
+    #main-content .report-table .report-tag {
+        white-space: nowrap;
+    }
+
+    #main-content .report-table td:is([data-label="Ticket"], [data-label="Customer"]) {
+        min-width: 180px;
+    }
+
+    #main-content .report-table td[data-label="Requester email"] {
+        min-width: 220px;
+        overflow-wrap: anywhere;
+    }
+
+    #main-content .report-table td:is([data-label="Assigned agent"], [data-label="Created / age"], [data-label="Deadline"]) {
+        min-width: 150px;
+    }
+}
+
+.confirm-dialog {
+    box-sizing: border-box;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+}
+
+.navigation-backdrop,
+.ticket-select-trigger {
+    display: none;
+}
+
+.ticket-select {
+    display: contents;
+}
+
+.ticket-select-menu {
+    box-sizing: border-box;
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 6px;
+    max-width: calc(100vw - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: var(--ink);
+    box-shadow: 0 10px 30px #17263a26;
+}
+
+.ticket-select-menu::backdrop {
+    background: transparent;
+}
+
+body[data-controller] .ticket-select-menu .ticket-select-option {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+body[data-controller] .ticket-select-menu .ticket-select-option[aria-selected="true"] {
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 600;
+}
+
+body[data-controller] .ticket-select-menu .ticket-select-option:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: -2px;
+}
+
+body[data-controller] .ticket-select-menu .ticket-select-option:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+@media screen and (max-width: 1200px) {
+    #main-content .report-filter {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    #main-content .report-table {
+        min-width: 960px;
+    }
+
+    #main-content .mail-settings-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .ad-filters {
+        flex-wrap: wrap;
+    }
+
+    #main-content .tk-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #main-content .tk-search,
+    #main-content .tk-filter-actions {
+        grid-column: 1 / -1;
+    }
+
+    #main-content .tk-filter-actions {
+        flex-wrap: wrap;
+    }
+
+    #main-content .ad-filters input,
+    #main-content .ad-filters select {
+        flex: 1 1 12rem;
+        min-width: 0;
+        width: auto;
+    }
+
+    #main-content .ticket-content-grid,
+    #main-content .overview-dashboard {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .tk-list-head {
+        display: none;
+    }
+
+    #main-content .tk-grid.is-list .tk-card {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: .75rem;
+    }
+
+    #main-content .tk-grid.is-list .tk-card-foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .75rem;
+    }
+}
+
+@media screen and (max-width: 1024px) {
+    #main-content .customer-status-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #main-content .customer-support-panel .customer-team-details,
+    #main-content .user-detail-assignment-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .rd-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .page-heading,
+    #main-content .company-hero,
+    #main-content .user-detail-hero,
+    #main-content .report-hero {
+        flex-wrap: wrap;
+    }
+
+    #main-content .company-hero-actions,
+    #main-content .user-detail-hero-actions {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+
+    #main-content .company-identity {
+        flex: 1 1 240px;
+    }
+
+    #main-content .company-hero-actions {
+        flex-basis: 100%;
+    }
+
+    #main-content .ad-table td,
+    #main-content .cu-table td {
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    #main-content .cu-table td,
+    #main-content .ad-table td {
+        grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
+    }
+
+    #main-content .cu-table td:first-child,
+    #main-content .cu-table td.cu-cell-team,
+    #main-content .cu-table td.cu-cell-actions,
+    #main-content .ad-table td:first-child,
+    #main-content .ad-table td.ad-cell-actions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .cu-person > a,
+    #main-content .ad-person > a {
+        min-width: 0;
+        flex: 1;
+    }
+
+    #main-content .cu-table td.cu-cell-team::before {
+        display: block;
+    }
+
+    #main-content .cu-actions {
+        flex-wrap: wrap;
+    }
+
+    #main-content .cu-avatar,
+    #main-content .ad-avatar {
+        flex-shrink: 0;
+    }
+}
+
+@media screen and (max-width: 720px) {
+    body.navigation-open {
+        overflow: hidden;
+    }
+
+    .navigation-backdrop:not([hidden]) {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        width: 100%;
+        height: 100dvh;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: #10182880;
+    }
+
+    .sidebar.navigation-ready[data-menu-open] {
+        position: fixed;
+        inset: 0 0 0 auto;
+        z-index: 60;
+        box-sizing: border-box;
+        width: min(330px, 92vw);
+        height: 100dvh;
+        overflow: auto;
+        overscroll-behavior: contain;
+        box-shadow: -12px 0 40px #10182833;
+    }
+
+    .sidebar.navigation-ready[data-menu-open] nav {
+        flex: 1;
+        align-content: start;
+        grid-auto-rows: min-content;
+        overflow-y: auto;
+        min-height: 0;
+    }
+
+    .sidebar.navigation-ready[data-menu-open] .sidebar-brand,
+    .sidebar.navigation-ready[data-menu-open] .sidebar-footer {
+        flex-shrink: 0;
+    }
+
+    #main-content .ticket-select {
+        display: block;
+        position: relative;
+        width: 100%;
+        min-width: 0;
+    }
+
+    #main-content .ticket-select-native {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        clip-path: inset(50%);
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    #main-content .ticket-select-trigger {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--select-background, #fff);
+        color: var(--select-color, var(--ink));
+        font: inherit;
+        font-size: 16px;
+        text-align: left;
+        text-transform: none;
+        cursor: pointer;
+    }
+
+    #main-content .ticket-select-trigger > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    #main-content .ticket-select-trigger::after {
+        content: '';
+        width: 7px;
+        height: 7px;
+        flex: 0 0 7px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: translateY(-2px) rotate(45deg);
+    }
+
+    #main-content .ticket-select-trigger:focus-visible {
+        outline: 2px solid #2563eb;
+        outline-offset: 2px;
+    }
+
+    #main-content .ticket-select-trigger[aria-invalid="true"] {
+        border-color: #b42318;
+    }
+
+    #main-content .ticket-select-error {
+        color: #b42318;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+
+    .sidebar .sidebar-brand {
+        gap: 8px;
+    }
+
+    .sidebar .brand {
+        min-width: 0;
+    }
+
+    .sidebar .menu-toggle {
+        flex-shrink: 0;
+    }
+
+    .shell > .topbar {
+        gap: 12px;
+        padding-inline: 16px;
+    }
+
+    .topbar .breadcrumb {
+        flex: 1;
+        overflow: hidden;
+    }
+
+    .topbar .breadcrumb strong {
+        max-width: 100%;
+    }
+
+    .topbar .topbar-actions {
+        flex-shrink: 0;
+        gap: 8px;
+    }
+
+    .topbar-actions .tat-alert-content {
+        position: fixed;
+        top: auto;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-height: 60dvh;
+        margin-top: 10px;
+    }
+
+    #main-content {
+        padding: 20px 16px 28px;
+    }
+
+    #main-content :where(.ad-page, .cu-page, .tk-page, .report-page, .rd-page) {
+        padding: 0;
+    }
+
+    #main-content :where(.ad-heading, .cu-heading, .tk-hero, .overview-heading, .mail-settings-heading) {
+        padding: 18px !important;
+    }
+
+    #main-content .form-grid,
+    #main-content .form-grid:has(> section),
+    #main-content .ticket-top-grid,
+    #main-content .ticket-meta-grid,
+    #main-content .ticket-assign-form,
+    #main-content .ticket-status-form,
+    #main-content #ticket-actions .ticket-work-status-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content :where(.form-panel, .mail-settings-card, .rd-body) {
+        padding-inline: 16px;
+    }
+
+    #main-content :where(input:not([type=checkbox]):not([type=radio]), select, textarea),
+    .auth-body .auth-card input,
+    .auth-body .auth-card select,
+    .auth-body .auth-card textarea {
+        font-size: 16px;
+    }
+
+    #main-content .ad-action-menu > button,
+    #main-content .cu-actions .action-control {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    #main-content :where(.form-actions, .company-contact, .company-hero-actions, .user-detail-assignment-actions, .rd-footer, .report-actions, .report-stats, .tat-policy-save) {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    #main-content :where(.form-actions > *, .company-hero-actions > *, .rd-footer > *, .report-actions > *) {
+        max-width: 100%;
+        white-space: normal;
+    }
+
+    #main-content .report-filter {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 16px;
+    }
+
+    #main-content .report-filter label {
+        min-width: 0;
+        margin: 0;
+    }
+
+    #main-content .report-filter input,
+    #main-content .report-filter select {
+        width: 100%;
+    }
+
+    #main-content .report-stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #main-content .report-stat {
+        padding: 12px;
+    }
+
+    #main-content .report-stat {
+        min-width: 0;
+        flex: 1 1 120px;
+    }
+
+    #main-content .rd-time {
+        width: 100%;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    #main-content .assign-customer-level {
+        flex-wrap: wrap;
+    }
+
+    #main-content .assign-customer-level select {
+        flex: 1 1 90px;
+    }
+
+    #main-content .user-detail-ticket-row {
+        flex-wrap: wrap;
+    }
+
+    #main-content .user-detail-ticket-title {
+        flex: 1 1 130px;
+        min-width: 0;
+    }
+
+    .auth-body .auth-wrap,
+    .auth-body .auth-panel,
+    .auth-body .auth-card {
+        min-width: 0;
+        box-sizing: border-box;
+        max-width: 100%;
+    }
+
+    .auth-body .auth-panel {
+        padding-inline: 20px;
+    }
+
+    .auth-body .auth-card {
+        padding-inline: 0;
+    }
+
+    .auth-body .login-area-switch a {
+        min-width: 0;
+        padding-inline: 8px;
+    }
+
+    .shell > footer {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+}
+
+@media screen and (max-width: 480px) {
+    #main-content {
+        padding-inline: 12px;
+    }
+
+    #main-content .report-filter,
+    #main-content .customer-status-metrics,
+    #main-content .user-detail-stats,
+    #main-content .user-detail-stats.is-agent,
+    #main-content .ticket-attachment-previews,
+    #main-content .ticket-content-grid .ticket-attachment-previews {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .ad-filters input,
+    #main-content .ad-filters select {
+        flex-basis: 100%;
+        width: 100%;
+    }
+
+    #main-content .tk-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .tk-hero-top,
+    #main-content .tk-results-head,
+    #main-content .tk-card-foot,
+    #main-content .rd-hero,
+    #main-content .rd-head {
+        flex-wrap: wrap;
+    }
+
+    #main-content .tk-assignment,
+    #main-content .tk-grid.is-list .tk-agent .tk-assignment {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    #main-content .tk-assignment select,
+    #main-content .tk-grid.is-list .tk-agent .tk-assignment select {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    #main-content .ad-chip {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .auth-body .agent-login-label-row,
+    .auth-body .password-label-row {
+        flex-wrap: wrap;
+    }
+
+    .confirm-dialog .confirm-dialog-actions {
+        flex-wrap: wrap;
+    }
+}
+
+@media screen and (max-width: 640px) {
+    #main-content .cu-table td {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .report-table-wrap {
+        padding: 12px;
+    }
+
+    #main-content .report-table,
+    #main-content .report-table tbody {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+
+    #main-content .report-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    #main-content .report-table tr {
+        display: block;
+        margin-bottom: 12px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+    }
+
+    #main-content .report-table tr:last-child {
+        margin-bottom: 0;
+    }
+
+    #main-content .report-table td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 9px 0;
+        overflow-wrap: anywhere;
+    }
+
+    #main-content .report-table td:last-child {
+        border-bottom: 0;
+    }
+
+    #main-content .report-table td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+    }
+}
+
+@media screen and (max-width: 480px) {
+    #main-content .ad-table td {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .report-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #main-content .report-actions > * {
+        width: 100%;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+}

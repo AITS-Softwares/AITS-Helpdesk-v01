@@ -41,7 +41,12 @@ public class EmailSettingsStore(IWebHostEnvironment environment, IConfiguration 
                         || !MatchingId(savedProfile?["TenantId"], model.TenantId)
                         || !MatchingId(savedProfile?["ClientId"], model.ClientId))
                         throw new InvalidOperationException("The saved Outlook credentials changed. Re-enter the client secret.");
-                    email["ProtectedClientSecret"] = savedSecret;
+                    var readableSecret = credentials.ReadOutlookSecret(new TicketEmailOptions {
+                        TenantId = model.TenantId, ClientId = model.ClientId, ProtectedClientSecret = savedSecret
+                    });
+                    if (string.IsNullOrWhiteSpace(readableSecret))
+                        throw new InvalidOperationException("The saved Outlook credential could not be read. Re-enter the client secret.");
+                    email["ProtectedClientSecret"] = credentials.ProtectOutlookSecret(model.TenantId!, model.ClientId!, readableSecret);
                 }
             } else {
                 email.Remove("ProtectedClientSecret");

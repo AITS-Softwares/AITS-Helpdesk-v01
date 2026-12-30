@@ -216,6 +216,8 @@ public class ClientsController(HelpDeskDbContext db, DeskStore store, GstLookup 
             ? !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(rule)
             : !System.Text.RegularExpressions.Regex.IsMatch(rule, domainPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
         if (invalidRule is not null) ModelState.AddModelError("EmailDomains", $"'{invalidRule}' is not a valid email address or domain.");
+        if (emailRules.Any(CustomerEmailRules.IsSharedDomain))
+            ModelState.AddModelError("EmailDomains", CustomerEmailRules.SharedDomainWarning);
         company.EmailDomains = string.Join("\n", emailRules);
         company.Phone = company.Phone?.Trim();
         company.GstNumber = string.IsNullOrWhiteSpace(company.GstNumber) ? null : company.GstNumber.Trim().ToUpperInvariant();

@@ -156,6 +156,7 @@ public class StaffCustomersViewModel
     [ValidateNever] public DeskUser Staff { get; set; } = new AitsStaffUser();
     [ValidateNever] public List<Client> Customers { get; set; } = [];
     public List<int> SelectedClientIds { get; set; } = [];
+    public Dictionary<int, SupportLevel> SupportLevels { get; set; } = [];
 }
 
 public class TicketEscalation

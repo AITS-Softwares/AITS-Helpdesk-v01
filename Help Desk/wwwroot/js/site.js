@@ -166,3 +166,83 @@ document.addEventListener("submit", event => { const form = event.target; if (!(
         select.addEventListener("change", () => select.form.requestSubmit());
     });
 
+// Pasted screenshots travel through the existing multipart reply attachment field.
+document.querySelectorAll("textarea.ticket-reply-input").forEach(textarea => {
+    const form = textarea.form;
+    const input = form?.querySelector('input[type="file"][name="files"]');
+    const previews = form?.querySelector("[data-reply-attachment-previews]");
+    const status = form?.querySelector("[data-reply-attachment-status]");
+    if (!input || !previews || !status || typeof DataTransfer === "undefined") return;
+
+    let entries = Array.from(input.files, file => ({ file, pasted: false }));
+    let urls = [];
+    let sequence = 0;
+    const releasePreviews = () => { urls.forEach(url => URL.revokeObjectURL(url)); urls = []; };
+    const limitError = files => files.length > 10 ? "Attach up to 10 files. Remove a file before adding more."
+        : files.some(file => file.size > 10 * 1024 * 1024) ? "Each attachment must be 10 MB or smaller."
+        : files.reduce((total, file) => total + file.size, 0) > 25 * 1024 * 1024 ? "Attachments must total 25 MB or less." : "";
+    const render = () => {
+        releasePreviews();
+        previews.replaceChildren();
+        previews.hidden = entries.length === 0;
+        entries.forEach((entry, index) => {
+            const card = document.createElement("div");
+            card.className = "reply-attachment-preview";
+            if (/^image\/(png|jpeg|gif|webp|bmp)$/i.test(entry.file.type)) {
+                const image = document.createElement("img");
+                image.src = URL.createObjectURL(entry.file);
+                urls.push(image.src);
+                image.alt = `Preview of ${entry.file.name}`;
+                card.append(image);
+            }
+            const name = document.createElement("span");
+            name.textContent = entry.file.name;
+            name.title = entry.file.name;
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.textContent = "Remove";
+            remove.setAttribute("aria-label", `Remove ${entry.file.name}`);
+            remove.addEventListener("click", () => {
+                entries.splice(index, 1);
+                sync();
+                status.textContent = input.validationMessage;
+                textarea.focus();
+            });
+            card.append(name, remove);
+            previews.append(card);
+        });
+    };
+    const sync = () => {
+        const transfer = new DataTransfer();
+        entries.forEach(entry => transfer.items.add(entry.file));
+        input.files = transfer.files;
+        const error = limitError(entries.map(entry => entry.file));
+        input.setCustomValidity(error);
+        status.textContent = error;
+        render();
+    };
+    input.addEventListener("change", () => {
+        // Choosing files replaces the previous picker selection, while keeping pasted images.
+        entries = entries.filter(entry => entry.pasted).concat(Array.from(input.files, file => ({ file, pasted: false })));
+        sync();
+    });
+    textarea.addEventListener("paste", event => {
+        const images = Array.from(event.clipboardData?.items || [])
+            .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+            .map(item => item.getAsFile()).filter(file => file && file.size > 0);
+        if (!images.length) return;
+        event.preventDefault();
+        const error = limitError(entries.map(entry => entry.file).concat(images));
+        if (error) { status.textContent = error; return; }
+        images.forEach(file => {
+            const extension = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+            const screenshot = new File([file], `screenshot-${Date.now()}-${++sequence}.${extension}`, { type: file.type });
+            entries.push({ file: screenshot, pasted: true });
+        });
+        sync();
+    });
+    form.addEventListener("reset", () => setTimeout(() => { entries = []; sync(); }, 0));
+    window.addEventListener("pagehide", releasePreviews);
+    render();
+});
+

@@ -17,8 +17,7 @@ public class EodReportSettings
 public class EodReportSettingsViewModel
 {
     public bool Enabled { get; set; }
-    [Required(ErrorMessage = "Add at least one recipient email address.")]
-    [StringLength(2000)] public string RecipientEmails { get; set; } = "";
+    [StringLength(2000)] public string? RecipientEmails { get; set; } = "";
     [Required] public TimeOnly SendTime { get; set; } = new(18, 0);
     [ValidateNever] public DateTime? LastSentAt { get; set; }
 }

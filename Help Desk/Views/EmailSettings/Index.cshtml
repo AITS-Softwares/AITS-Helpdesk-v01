@@ -59,6 +59,9 @@
                             <label asp-for="ClientSecret">Client Secret Value</label>
                             <input asp-for="ClientSecret" type="password" autocomplete="new-password" maxlength="1024" required="@(!Model.HasClientSecret)" />
                             <small>@(Model.HasClientSecret ? "Leave blank to keep the saved secret." : "Enter the Microsoft Entra client secret value.") Encrypted when saved.</small>
+                            @if (ViewData["OutlookCredentialWarning"] is string credentialWarning) {
+                                <small class="validation" role="alert">@credentialWarning</small>
+                            }
                         </div>
                     }
                     else

@@ -1,0 +1,20 @@
+@{ ViewData["Title"] = "More"; }
+<section class="mobile-more-page">
+    <div class="panel mobile-profile">
+        <strong>@User.Identity?.Name</strong>
+        <span class="muted">@(User.IsInRole("Admin") ? "Administrator" : User.IsInRole("AitsUser") ? "Agent" : "Customer user")</span>
+    </div>
+    <nav class="panel mobile-more-links" aria-label="More options">
+        @if (User.IsInRole("Admin")) {
+            <a asp-controller="Account" asp-action="Index">Agent accounts <span aria-hidden="true">›</span></a>
+            <a asp-controller="TatSettings" asp-action="Index">Response time (TAT) <span aria-hidden="true">›</span></a>
+            <a asp-controller="EmailSettings" asp-action="Index">Email settings <span aria-hidden="true">›</span></a>
+            <a asp-controller="GstSettings" asp-action="Index">GST settings <span aria-hidden="true">›</span></a>
+            <a asp-controller="Reports" asp-action="Settings">Report delivery <span aria-hidden="true">›</span></a>
+        }
+        <a asp-controller="Home" asp-action="Privacy">Privacy <span aria-hidden="true">›</span></a>
+    </nav>
+    <form asp-controller="Account" asp-action="Logout" method="post">
+        <button class="button button-secondary" type="submit">Sign out</button>
+    </form>
+</section>

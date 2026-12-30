@@ -5,6 +5,7 @@
     var tickets = (List<UserTicketSummary>)ViewBag.Tickets;
     var assignedCustomerIds = (HashSet<int>)ViewBag.AssignedCustomerIds;
     var assignmentCustomers = (List<Client>)ViewBag.AssignmentCustomers;
+    var supportLevels = (Dictionary<int, SupportLevel>)ViewBag.SupportLevels;
     var accountState = account is null ? "Not enabled" : !account.IsActive ? "Inactive" : !account.IsApproved ? "Pending approval" : "Active";
     ViewData["Title"] = Model.Name;
 }
@@ -72,7 +73,7 @@
     @if (isAgent) {
         <section id="agent-assignments" class="user-detail-card user-detail-assignment-editor">
             <div class="user-detail-section-heading"><span class="user-detail-section-icon is-teal" aria-hidden="true">▦</span><div><h2>Assign Customers</h2><p>Select the customers and support level for this agent</p></div></div>
-            <p class="user-detail-assignment-intro">Choose customers in the level lists below. Each customer can be assigned to one level for this agent.</p>
+            <p class="user-detail-assignment-intro">Select customers and choose L1, L2, or L3 for each. Unchecking a customer removes this agent's assignment.</p>
             <form asp-action="AssignCustomers" asp-route-id="@Model.Id" asp-route-returnToDetails="true" method="post" class="user-detail-assignment-form">
                 <div asp-validation-summary="All" class="validation" role="alert"></div>
                 <fieldset class="user-detail-assignment-list-card">
@@ -81,12 +82,20 @@
                     else {
                         <div class="user-detail-assignment-list">
                             @foreach (var customer in assignmentCustomers) {
-                                <label class="user-detail-assignment-option"><input type="checkbox" name="SelectedClientIds" value="@customer.Id" checked="@assignedCustomerIds.Contains(customer.Id)" /><span title="@customer.Name">@customer.Name</span></label>
+                                <div>
+                                    <label class="user-detail-assignment-option"><input type="checkbox" name="SelectedClientIds" value="@customer.Id" checked="@assignedCustomerIds.Contains(customer.Id)" /><span title="@customer.Name">@customer.Name</span></label>
+                                    <label for="detail-support-level-@customer.Id">Support level for @customer.Name</label>
+                                    <select id="detail-support-level-@customer.Id" name="SupportLevels[@customer.Id]">
+                                        @foreach (var level in Enum.GetValues<SupportLevel>()) {
+                                            <option value="@level" selected="@(supportLevels.GetValueOrDefault(customer.Id, SupportLevel.L1) == level)">@level</option>
+                                        }
+                                    </select>
+                                </div>
                             }
                         </div>
                     }
                 </fieldset>
-                <div class="user-detail-assignment-actions"><small>New assignments use Frontline (L1); current support levels are preserved.</small><button type="submit" class="button">Save assignments</button></div>
+                <div class="user-detail-assignment-actions"><small>Each agent has one support level per customer.</small><button type="submit" class="button">Save assignments</button></div>
             </form>
         </section>
     }

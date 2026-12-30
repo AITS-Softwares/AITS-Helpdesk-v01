@@ -476,7 +476,7 @@
         }
     </div>
 
-    <section class="cu-panel cu-reset-requests">
+    <section class="cu-panel cu-reset-requests @(passwordResetRequests.Count == 0 ? "is-empty" : "")">
         <div class="cu-reset-heading">
             <div>
                 <h2>Password reset requests <span class="cu-count">@passwordResetRequests.Count</span></h2>

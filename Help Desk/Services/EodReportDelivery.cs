@@ -48,7 +48,7 @@ public class EodReportDelivery(HelpDeskDbContext db, EodReportData reports, IOpt
         await mailbox.SendAsync(settings, message, cancellationToken);
     }
 
-    public static List<string> ParseRecipients(string value) => value.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    public static List<string> ParseRecipients(string? value) => (value ?? "").Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(email => MailAddress.TryCreate(email, out var address) ? address.Address : null).Where(email => email is not null)
         .Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 

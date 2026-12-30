@@ -55,6 +55,15 @@
     updateClocks();
     setInterval(updateClocks, 30000);
     if (panel) {
+        document.addEventListener('click', event => {
+            if (panel.open && !panel.contains(event.target)) panel.open = false;
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && panel.open) {
+                panel.open = false;
+                panel.querySelector('.tat-alert-summary').focus();
+            }
+        });
         setInterval(checkAlerts, 30000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkAlerts(); updateClocks(); } });
     }

@@ -29,13 +29,12 @@
         <div class="company-identity"><p class="eyebrow">CUSTOMER</p><h1>@customer.Name</h1><div class="company-contact"><span class="customer-primary-email"><small class="company-contact-label">Primary email for sign-in</small>✉ @customer.Email</span>@{
         var ticketEmailRules = (customer.EmailDomains ?? "").Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 }
-@if (ticketEmailRules.Length > 0)
-{
-            <span class="customer-ticket-email-rules"><small class="company-contact-label">Ticket email / domain</small>@foreach (var emailRule in ticketEmailRules) {
-            <span>@emailRule</span>
+        @if (ticketEmailRules.Length > 0) {
+            <span class="customer-ticket-email-rules">
+                <small class="company-contact-label">Ticket email / domain</small>
+                @foreach (var emailRule in ticketEmailRules) { <span>@emailRule</span> }
+            </span>
         }
-}</span>
-                }
 <span>☎ @(customer.Phone ?? "Not provided")</span><span>GST: @(customer.GstNumber ?? "Not provided")</span></div></div>
         @if (User.IsInRole("Admin"))
         {
